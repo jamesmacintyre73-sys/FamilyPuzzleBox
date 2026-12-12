@@ -61,8 +61,11 @@ def format_slots(draft: list[str]) -> str:
     return " ".join(slots)
 
 
-def format_clue(black: int, white: int) -> str:
-    return f"**{black}** exact · **{white}** near"
+def format_feedback_html(black: int, white: int) -> str:
+    pegs = ("⚫" * black) + ("⚪" * white)
+    if not pegs:
+        pegs = "—"
+    return f"{pegs} <b>({black}⚫ {white}⚪)</b>"
 
 
 def handle_auth(data: dict) -> str | None:
@@ -193,7 +196,7 @@ def render_history(guesses: list[list[str]], secret: list[str], status: str) -> 
         for idx, g in reversed(list(enumerate(guesses, start=1))):
             black, white = evaluate_guess(secret, g)
             st.markdown(
-                f"<div class='mm-guess-row'><code>#{idx}</code> {format_pegs(g)} → {format_clue(black, white)}</div>",
+                f"<div class='mm-guess-row'><code>#{idx}</code> {format_pegs(g)} → {format_feedback_html(black, white)}</div>",
                 unsafe_allow_html=True,
             )
 
@@ -221,7 +224,7 @@ def render_solo_mode(player: str, data: dict) -> None:
         st.session_state["solo_draft"] = []
         st.rerun()
 
-    st.caption("Duplicates OK · Exact = right spot · Near = right color, wrong spot")
+    st.caption("Duplicates OK · ⚫ Exact color & spot · ⚪ Right color, wrong spot")
 
     if game["status"] == "playing":
         guess = render_tap_picker("solo_draft", "Submit Guess")
@@ -470,7 +473,7 @@ def render_mastermind(player: str | None = None) -> None:
     st.markdown(
         """
         <style>
-        .block-container { padding-top: 2rem; padding-bottom: 1.2rem; }
+        .block-container { padding-top: 2rem; padding-bottom: 3.5rem; }
         div[data-testid="stVerticalBlock"] > div { gap: 0.35rem; }
         div[data-testid="stHorizontalBlock"] {
             flex-wrap: nowrap !important;
