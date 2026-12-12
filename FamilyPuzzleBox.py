@@ -4,27 +4,30 @@ from datetime import date
 import streamlit as st
 from Mastermind import render_mastermind
 from LightsOut import render_lights_out
+from Othello import render_othello
 
 DATA_FILE = "mastermind_data.json"
 
 PUZZLES = [
     {"id": "mastermind", "title": "🧠 Mastermind", "subtitle": "Code & pegs", "ready": True},
     {"id": "lights_out", "title": "💡 Lights Out", "subtitle": "Flip 5×5 grid", "ready": True},
+    {"id": "othello", "title": "⚫ Othello", "subtitle": "Flip 8×8 discs", "ready": True},
 ]
 
 
 def load_data() -> dict:
     if not os.path.exists(DATA_FILE):
-        return {"players": {}, "challenges": [], "results": []}
+        return {"players": {}, "challenges": [], "othello_matches": [], "results": []}
     try:
         with open(DATA_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
         data.setdefault("players", {})
         data.setdefault("challenges", [])
+        data.setdefault("othello_matches", [])
         data.setdefault("results", [])
         return data
     except (json.JSONDecodeError, OSError):
-        return {"players": {}, "challenges": [], "results": []}
+        return {"players": {}, "challenges": [], "othello_matches": [], "results": []}
 
 
 def save_data(data: dict) -> None:
@@ -33,14 +36,14 @@ def save_data(data: dict) -> None:
 
 
 def clear_game_cache(player: str | None = None) -> None:
-    prefixes = ("solo_game", "solo_draft", "create_challenge_draft", "match_draft_", "lo_game")
+    prefixes = ("solo_game", "solo_draft", "create_challenge_draft", "match_draft_", "lo_game", "oth_solo")
     keys_to_remove = [
         k for k in st.session_state
         if k.startswith(prefixes)
         and (
             player is None
             or player in k
-            or k in ("solo_game", "solo_draft", "create_challenge_draft", "lo_game")
+            or k in ("solo_game", "solo_draft", "create_challenge_draft", "lo_game", "oth_solo")
         )
     ]
     for k in keys_to_remove:
@@ -157,7 +160,7 @@ def main() -> None:
         div[data-testid="stVerticalBlock"] > div { gap: 0.35rem; }
         div[data-testid="stHorizontalBlock"] {
             flex-wrap: nowrap !important;
-            gap: 0.4rem !important;
+            gap: 0.25rem !important;
             align-items: center !important;
         }
         div[data-testid="stHorizontalBlock"] > div {
@@ -165,8 +168,8 @@ def main() -> None:
             min-width: 0 !important;
         }
         div[data-testid="stHorizontalBlock"] button {
-            padding: 0.35rem 0.4rem !important;
-            font-size: 0.9rem !important;
+            padding: 0.3rem 0.15rem !important;
+            font-size: 0.88rem !important;
         }
         .mm-guess-row {
             white-space: nowrap;
@@ -203,6 +206,7 @@ def main() -> None:
     game_labels = {
         "mastermind": "**🧠 Mastermind**",
         "lights_out": "**💡 Lights Out**",
+        "othello": "**⚫ Othello**",
     }
     nav_left, nav_right = st.columns(2)
     if nav_left.button("← Games", key="back_to_games_btn", use_container_width=True):
@@ -215,6 +219,8 @@ def main() -> None:
         render_mastermind(player=player)
     elif active_game == "lights_out":
         render_lights_out(player=player)
+    elif active_game == "othello":
+        render_othello(player=player)
 
 
 if __name__ == "__main__":
