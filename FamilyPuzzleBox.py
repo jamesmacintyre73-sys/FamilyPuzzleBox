@@ -31,6 +31,16 @@ def save_data(data: dict) -> None:
         json.dump(data, f, indent=2)
 
 
+def clear_game_cache(player: str | None = None) -> None:
+    prefixes = ("solo_game", "solo_draft", "create_challenge_draft", "match_draft_")
+    keys_to_remove = [
+        k for k in st.session_state
+        if k.startswith(prefixes) and (player is None or player in k or k in ("solo_game", "solo_draft", "create_challenge_draft"))
+    ]
+    for k in keys_to_remove:
+        st.session_state.pop(k, None)
+
+
 def handle_auth(data: dict) -> str | None:
     qp = st.query_params
     url_player = qp.get("player", "").strip()
@@ -72,6 +82,7 @@ def handle_auth(data: dict) -> str | None:
             pin_input = st.text_input("4-Digit PIN", type="password", max_chars=4, key="login_pin")
             if st.button("Unlock", use_container_width=True, type="primary"):
                 if data["players"][selected_name]["pin"] == pin_input.strip():
+                    clear_game_cache()
                     st.session_state["current_player"] = selected_name
                     st.query_params["player"] = selected_name
                     st.query_params["pin"] = pin_input.strip()
@@ -92,6 +103,7 @@ def handle_auth(data: dict) -> str | None:
             else:
                 data["players"][new_name] = {"pin": new_pin, "created": str(date.today())}
                 save_data(data)
+                clear_game_cache()
                 st.session_state["current_player"] = new_name
                 st.query_params["player"] = new_name
                 st.query_params["pin"] = new_pin
@@ -113,6 +125,7 @@ def render_game_list(player: str) -> None:
                     key=f"open_{item['id']}",
                     use_container_width=True,
                 ):
+                    clear_game_cache(player)
                     st.session_state["active_game"] = item["id"]
                     st.rerun()
             else:
@@ -171,6 +184,7 @@ def main() -> None:
     h_left, h_right = st.columns(2)
     h_left.markdown(f"**🧩 {player}**")
     if h_right.button("Switch", key="hub_switch_player_btn", use_container_width=True):
+        clear_game_cache()
         st.session_state.pop("current_player", None)
         st.session_state["active_game"] = None
         st.query_params.clear()
@@ -182,6 +196,7 @@ def main() -> None:
 
     nav_left, nav_right = st.columns(2)
     if nav_left.button("← Games", key="back_to_games_btn", use_container_width=True):
+        clear_game_cache(player)
         st.session_state["active_game"] = None
         st.rerun()
     nav_right.markdown("**🧠 Mastermind**")
