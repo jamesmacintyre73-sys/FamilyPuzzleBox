@@ -62,7 +62,7 @@ def format_slots(draft: list[str]) -> str:
 
 
 def format_clue(black: int, white: int) -> str:
-    return f"**{black}** exact · **{white}** wrong spot"
+    return f"**{black}** exact · **{white}** near"
 
 
 def handle_auth(data: dict) -> str | None:
@@ -192,7 +192,10 @@ def render_history(guesses: list[list[str]], secret: list[str], status: str) -> 
 
         for idx, g in reversed(list(enumerate(guesses, start=1))):
             black, white = evaluate_guess(secret, g)
-            st.markdown(f"`#{idx}` &nbsp; {format_pegs(g)} &nbsp; → &nbsp; {format_clue(black, white)}")
+            st.markdown(
+                f"<div class='mm-guess-row'><code>#{idx}</code> {format_pegs(g)} → {format_clue(black, white)}</div>",
+                unsafe_allow_html=True,
+            )
 
 
 def render_solo_mode(player: str, data: dict) -> None:
@@ -218,7 +221,7 @@ def render_solo_mode(player: str, data: dict) -> None:
         st.session_state["solo_draft"] = []
         st.rerun()
 
-    st.caption("Duplicates allowed · Exact = right color & spot")
+    st.caption("Duplicates OK · Exact = right spot · Near = right color, wrong spot")
 
     if game["status"] == "playing":
         guess = render_tap_picker("solo_draft", "Submit Guess")
@@ -467,8 +470,27 @@ def render_mastermind(player: str | None = None) -> None:
     st.markdown(
         """
         <style>
-        .block-container { padding-top: 2.2rem; padding-bottom: 1.5rem; }
-        div[data-testid="stVerticalBlock"] > div { gap: 0.45rem; }
+        .block-container { padding-top: 2rem; padding-bottom: 1.2rem; }
+        div[data-testid="stVerticalBlock"] > div { gap: 0.35rem; }
+        div[data-testid="stHorizontalBlock"] {
+            flex-wrap: nowrap !important;
+            gap: 0.4rem !important;
+            align-items: center !important;
+        }
+        div[data-testid="stHorizontalBlock"] > div {
+            flex: 1 1 0 !important;
+            min-width: 0 !important;
+        }
+        div[data-testid="stHorizontalBlock"] button {
+            padding: 0.35rem 0.4rem !important;
+            font-size: 0.9rem !important;
+        }
+        .mm-guess-row {
+            white-space: nowrap;
+            overflow-x: auto;
+            font-size: 0.92rem;
+            padding: 0.15rem 0;
+        }
         </style>
         """,
         unsafe_allow_html=True,
