@@ -209,7 +209,7 @@ def _render_board_and_controls(
     can_play: bool,
     key_prefix: str,
 ) -> int | None:
-    """Render column drop buttons on top + visual 6x7 disc grid below."""
+    """Render column drop buttons on top + aligned 6x7 CSS-grid board below."""
     chosen_col: int | None = None
     valid = set(get_valid_cols(board)) if can_play else set()
 
@@ -225,24 +225,25 @@ def _render_board_and_controls(
         ):
             chosen_col = c
 
-    rows_html = []
+    cells_html = []
     for r in range(ROWS):
-        cells = []
         for c in range(COLS):
             val = board[r][c]
             if val == RED:
-                cells.append("🔴")
+                disc = "🔴"
             elif val == YELLOW:
-                cells.append("🟡")
+                disc = "🟡"
             else:
-                cells.append("⚪")
-        rows_html.append(
-            f"<div style='text-align:center; font-size:1.35rem; line-height:1.45; letter-spacing:0.2rem;'>{''.join(cells)}</div>"
-        )
+                disc = "⚫"
+            cells_html.append(
+                f"<div style='display:flex; align-items:center; justify-content:center; "
+                f"font-size:1.35rem; line-height:1; aspect-ratio:1/1;'>{disc}</div>"
+            )
 
     st.markdown(
-        "<div style='background:#1e3a8a; border-radius:10px; padding:0.45rem 0.25rem; margin-top:0.25rem;'>"
-        + "".join(rows_html)
+        "<div style='display:grid; grid-template-columns:repeat(7, 1fr); gap:0.2rem; "
+        "background:#1e3a8a; border-radius:10px; padding:0.45rem; margin-top:0.25rem;'>"
+        + "".join(cells_html)
         + "</div>",
         unsafe_allow_html=True,
     )
