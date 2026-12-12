@@ -470,41 +470,42 @@ def render_mastermind_leaderboard(player: str, data: dict) -> None:
 
 
 def render_mastermind(player: str | None = None) -> None:
-    st.markdown(
-        """
-        <style>
-        .block-container { padding-top: 2rem; padding-bottom: 3.5rem; }
-        div[data-testid="stVerticalBlock"] > div { gap: 0.35rem; }
-        div[data-testid="stHorizontalBlock"] {
-            flex-wrap: nowrap !important;
-            gap: 0.4rem !important;
-            align-items: center !important;
-        }
-        div[data-testid="stHorizontalBlock"] > div {
-            flex: 1 1 0 !important;
-            min-width: 0 !important;
-        }
-        div[data-testid="stHorizontalBlock"] button {
-            padding: 0.35rem 0.4rem !important;
-            font-size: 0.9rem !important;
-        }
-        .mm-guess-row {
-            white-space: nowrap;
-            overflow-x: auto;
-            font-size: 0.92rem;
-            padding: 0.15rem 0;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-
     data = load_data()
+    standalone_login = False
 
     if player is None:
+        st.markdown(
+            """
+            <style>
+            .block-container { padding-top: 2.75rem; padding-bottom: 3.5rem; }
+            div[data-testid="stVerticalBlock"] > div { gap: 0.35rem; }
+            div[data-testid="stHorizontalBlock"] {
+                flex-wrap: nowrap !important;
+                gap: 0.4rem !important;
+                align-items: center !important;
+            }
+            div[data-testid="stHorizontalBlock"] > div {
+                flex: 1 1 0 !important;
+                min-width: 0 !important;
+            }
+            div[data-testid="stHorizontalBlock"] button {
+                padding: 0.35rem 0.4rem !important;
+                font-size: 0.9rem !important;
+            }
+            .mm-guess-row {
+                white-space: nowrap;
+                overflow-x: auto;
+                font-size: 0.92rem;
+                padding: 0.15rem 0;
+            }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
         player = handle_auth(data)
         if player is None:
             return
+        standalone_login = True
 
     incoming_count = sum(
         1 for c in data["challenges"]
@@ -512,12 +513,13 @@ def render_mastermind(player: str | None = None) -> None:
     )
     badge = f" ({incoming_count})" if incoming_count else ""
 
-    h_left, h_right = st.columns(2)
-    h_left.markdown(f"**🧠 {player}**")
-    if h_right.button("Switch", key="switch_player_btn", use_container_width=True):
-        st.session_state.pop("current_player", None)
-        st.query_params.clear()
-        st.rerun()
+    if standalone_login:
+        h_left, h_right = st.columns(2)
+        h_left.markdown(f"**🧠 {player}**")
+        if h_right.button("Switch", key="switch_player_btn", use_container_width=True):
+            st.session_state.pop("current_player", None)
+            st.query_params.clear()
+            st.rerun()
 
     tab_solo, tab_match, tab_lb = st.tabs(
         ["🎯 Solo", f"⚔️ Match{badge}", "🏆 Ranks"]
