@@ -56,6 +56,16 @@ def format_pegs(code: list[str]) -> str:
     return " ".join(COLORS[c] for c in code)
 
 
+def format_slots(draft: list[str]) -> str:
+    slots = []
+    for i in range(CODE_LENGTH):
+        if i < len(draft):
+            slots.append(COLORS[draft[i]])
+        else:
+            slots.append("⬜")
+    return "  ".join(slots)
+
+
 def format_feedback(black: int, white: int) -> str:
     pegs = ["⚫"] * black + ["⚪"] * white + ["▫️"] * (CODE_LENGTH - black - white)
     return "".join(pegs)
@@ -130,36 +140,70 @@ def handle_auth(data: dict) -> str | None:
     return None
 
 
-def render_board(guesses: list[list[str]], secret: list[str], status: str) -> None:
-    st.markdown(f"**Attempts:** {len(guesses)} / {MAX_GUESSES}")
-    if not guesses:
-        st.caption("No guesses yet. Pick 4 colors below and submit your first code!")
-    else:
-        for idx, g in enumerate(guesses, start=1):
-            black, white = evaluate_guess(secret, g)
-            cols = st.columns([1, 4, 3])
-            cols[0].markdown(f"**#{idx}**")
-            cols[1].markdown(format_pegs(g))
-            cols[2].markdown(f"{format_feedback(black, white)}  `{black}⚫ {white}⚪`")
+def render_tap_picker(draft_key: str, submit_label: str) -> list[str] | None:
+    """Tap-to-fill 4-color picker. Returns submitted guess list when Submit is tapped, else None."""
+    draft = st.session_state.setdefault(draft_key, [])
 
+    st.markdown(f"**Code:** {format_slots(draft)}  `({len(draft)}/{CODE_LENGTH})`")
+
+    # 6 color buttons in 2 rows of 3 so they stay big and easy to tap on mobile
+    row1 = st.columns(3)
+    row2 = st.columns(3)
+    palette_cols = row1 + row2
+
+    for idx, cname in enumerate(COLOR_NAMES):
+        label = f"{COLORS[cname]} {cname}"
+        if palette_cols[idx].button(label, key=f"{draft_key}_pick_{cname}", use_container_width=True):
+            if len(draft) < CODE_LENGTH:
+                draft.append(cname)
+                st.session_state[draft_key] = draft
+                st.rerun()
+
+    ctrl1, ctrl2, ctrl3 = st.columns([1, 1, 2])
+    if ctrl1.button("⌫ Back", key=f"{draft_key}_back", use_container_width=True):
+        if draft:
+            draft.pop()
+            st.session_state[draft_key] = draft
+            st.rerun()
+
+    if ctrl2.button("Clear", key=f"{draft_key}_clear", use_container_width=True):
+        st.session_state[draft_key] = []
+        st.rerun()
+
+    ready = len(draft) == CODE_LENGTH
+    if ctrl3.button(
+        submit_label,
+        key=f"{draft_key}_submit",
+        type="primary",
+        use_container_width=True,
+        disabled=not ready,
+    ):
+        submitted = list(draft)
+        st.session_state[draft_key] = []
+        return submitted
+
+    return None
+
+
+def render_history(guesses: list[list[str]], secret: list[str], status: str) -> None:
     if status == "won":
         st.success(f"🎉 Cracked in **{len(guesses)}** guess{'es' if len(guesses) != 1 else ''}! Secret: {format_pegs(secret)}")
     elif status == "lost":
-        st.error(f"Out of guesses! The secret code was: {format_pegs(secret)}")
+        st.error(f"Out of guesses! Secret code: {format_pegs(secret)}")
 
+    st.markdown(f"**Guesses:** {len(guesses)} / {MAX_GUESSES}")
+    if not guesses:
+        st.caption("Tap 4 colors above and hit Submit.")
+        return
 
-def color_picker_row(key_prefix: str) -> list[str]:
-    cols = st.columns(4)
-    picks = []
-    for i in range(CODE_LENGTH):
-        choice = cols[i].selectbox(
-            f"Slot {i + 1}",
-            COLOR_NAMES,
-            format_func=lambda c: f"{COLORS[c]} {c}",
-            key=f"{key_prefix}_slot_{i}",
-        )
-        picks.append(choice)
-    return picks
+    # Show newest guess first so you don't have to scroll down to see your latest feedback
+    indexed = list(enumerate(guesses, start=1))
+    for idx, g in reversed(indexed):
+        black, white = evaluate_guess(secret, g)
+        cols = st.columns([1, 4, 3])
+        cols[0].markdown(f"**#{idx}**")
+        cols[1].markdown(format_pegs(g))
+        cols[2].markdown(f"{format_feedback(black, white)} `{black}⚫ {white}⚪`")
 
 
 def render_solo_mode(player: str, data: dict) -> None:
@@ -175,22 +219,21 @@ def render_solo_mode(player: str, data: dict) -> None:
 
     col_top1, col_top2 = st.columns([3, 2])
     col_top1.markdown("### 🧩 Solo Codebreaker")
-    if col_top2.button("🔄 New Solo Code", use_container_width=True):
+    if col_top2.button("🔄 New Code", use_container_width=True):
         st.session_state["solo_game"] = {
             "secret": [random.choice(COLOR_NAMES) for _ in range(CODE_LENGTH)],
             "guesses": [],
             "status": "playing",
             "saved": False,
         }
+        st.session_state["solo_draft"] = []
         st.rerun()
 
-    st.caption("⚫ = Right color & right spot | ⚪ = Right color, wrong spot | Duplicates allowed")
-    render_board(game["guesses"], game["secret"], game["status"])
+    st.caption("⚫ Exact spot & color | ⚪ Right color, wrong spot | Duplicates OK")
 
     if game["status"] == "playing":
-        st.divider()
-        guess = color_picker_row(f"solo_{len(game['guesses'])}")
-        if st.button("Submit Guess", type="primary", use_container_width=True):
+        guess = render_tap_picker("solo_draft", "Submit Guess")
+        if guess is not None:
             game["guesses"].append(guess)
             black, _ = evaluate_guess(game["secret"], guess)
             if black == CODE_LENGTH:
@@ -214,6 +257,9 @@ def render_solo_mode(player: str, data: dict) -> None:
                 save_data(data)
                 game["saved"] = True
             st.rerun()
+        st.divider()
+
+    render_history(game["guesses"], game["secret"], game["status"])
 
 
 def render_match_mode(player: str, data: dict) -> None:
@@ -237,13 +283,11 @@ def render_match_mode(player: str, data: dict) -> None:
         )
         active = next(c for c in data["challenges"] if c["id"] == selected_id)
 
-        st.info(f"**{active['creator']}** set a secret code for you! Play at your own pace — progress saves after every guess.")
-        render_board(active["guesses"], active["secret"], active["status"])
+        st.info(f"**{active['creator']}** set this code. Progress saves after every guess.")
 
         if active["status"] == "playing":
-            st.divider()
-            guess = color_picker_row(f"match_{active['id']}_{len(active['guesses'])}")
-            if st.button("Submit Challenge Guess", type="primary", use_container_width=True):
+            guess = render_tap_picker(f"match_draft_{active['id']}", "Submit Guess")
+            if guess is not None:
                 active["guesses"].append(guess)
                 black, _ = evaluate_guess(active["secret"], guess)
                 guesses_used = len(active["guesses"])
@@ -285,6 +329,9 @@ def render_match_mode(player: str, data: dict) -> None:
 
                 save_data(data)
                 st.rerun()
+            st.divider()
+
+        render_history(active["guesses"], active["secret"], active["status"])
     else:
         st.caption("No incoming challenges waiting for you right now.")
 
@@ -296,8 +343,8 @@ def render_match_mode(player: str, data: dict) -> None:
         st.info("Once another family member creates a profile, you can send them secret codes here!")
     else:
         target = st.selectbox("Challenge who?", other_players)
-        secret_pick = color_picker_row("create_challenge")
-        if st.button(f"Send Secret Code to {target}", use_container_width=True):
+        secret_pick = render_tap_picker("create_challenge_draft", f"Send Code to {target}")
+        if secret_pick is not None:
             data["challenges"].append(
                 {
                     "id": str(uuid.uuid4())[:8],
@@ -310,7 +357,7 @@ def render_match_mode(player: str, data: dict) -> None:
                 }
             )
             save_data(data)
-            st.success(f"Secret code sent to **{target}**! They'll see it next time they open Mastermind.")
+            st.success(f"Secret code sent to **{target}**!")
             st.rerun()
 
     outgoing = [
@@ -443,9 +490,8 @@ def render_mastermind(player: str | None = None) -> None:
     )
     badge = f" ({incoming_count} waiting!)" if incoming_count else ""
 
-    top_l, top_r = st.columns([4, 1])
-    top_l.markdown(f"## 🧠 Mastermind — *{player}*")
-    if top_r.button("Switch", use_container_width=True):
+    st.markdown(f"### 🧠 Mastermind — *{player}*")
+    if st.button("Switch Player", key="switch_player_btn"):
         st.session_state.pop("current_player", None)
         st.query_params.clear()
         st.rerun()
