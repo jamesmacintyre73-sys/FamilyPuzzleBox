@@ -3,12 +3,13 @@ import os
 from datetime import date
 import streamlit as st
 from Mastermind import render_mastermind
+from LightsOut import render_lights_out
 
 DATA_FILE = "mastermind_data.json"
 
 PUZZLES = [
     {"id": "mastermind", "title": "🧠 Mastermind", "subtitle": "Code & pegs", "ready": True},
-    {"id": "coming_soon_1", "title": "🎲 Next Puzzle", "subtitle": "Coming soon", "ready": False},
+    {"id": "lights_out", "title": "💡 Lights Out", "subtitle": "Flip 5×5 grid", "ready": True},
 ]
 
 
@@ -32,10 +33,15 @@ def save_data(data: dict) -> None:
 
 
 def clear_game_cache(player: str | None = None) -> None:
-    prefixes = ("solo_game", "solo_draft", "create_challenge_draft", "match_draft_")
+    prefixes = ("solo_game", "solo_draft", "create_challenge_draft", "match_draft_", "lo_game")
     keys_to_remove = [
         k for k in st.session_state
-        if k.startswith(prefixes) and (player is None or player in k or k in ("solo_game", "solo_draft", "create_challenge_draft"))
+        if k.startswith(prefixes)
+        and (
+            player is None
+            or player in k
+            or k in ("solo_game", "solo_draft", "create_challenge_draft", "lo_game")
+        )
     ]
     for k in keys_to_remove:
         st.session_state.pop(k, None)
@@ -194,15 +200,21 @@ def main() -> None:
         render_game_list(player)
         return
 
+    game_labels = {
+        "mastermind": "**🧠 Mastermind**",
+        "lights_out": "**💡 Lights Out**",
+    }
     nav_left, nav_right = st.columns(2)
     if nav_left.button("← Games", key="back_to_games_btn", use_container_width=True):
         clear_game_cache(player)
         st.session_state["active_game"] = None
         st.rerun()
-    nav_right.markdown("**🧠 Mastermind**")
+    nav_right.markdown(game_labels.get(active_game, ""))
 
     if active_game == "mastermind":
         render_mastermind(player=player)
+    elif active_game == "lights_out":
+        render_lights_out(player=player)
 
 
 if __name__ == "__main__":
