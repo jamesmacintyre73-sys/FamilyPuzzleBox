@@ -6,6 +6,11 @@ from Mastermind import render_mastermind
 
 DATA_FILE = "mastermind_data.json"
 
+PUZZLES = [
+    {"id": "mastermind", "title": "🧠 Mastermind", "subtitle": "Code & pegs", "ready": True},
+    {"id": "coming_soon_1", "title": "🎲 Next Puzzle", "subtitle": "Coming soon", "ready": False},
+]
+
 
 def load_data() -> dict:
     if not os.path.exists(DATA_FILE):
@@ -95,6 +100,30 @@ def handle_auth(data: dict) -> str | None:
     return None
 
 
+def render_game_list(player: str) -> None:
+    st.markdown("**🎮 Game List**")
+    st.caption("Pick a puzzle to play")
+
+    for i in range(0, len(PUZZLES), 2):
+        left_col, right_col = st.columns(2)
+        for col, item in zip((left_col, right_col), PUZZLES[i : i + 2]):
+            if item["ready"]:
+                if col.button(
+                    f"{item['title']}\n{item['subtitle']}",
+                    key=f"open_{item['id']}",
+                    use_container_width=True,
+                ):
+                    st.session_state["active_game"] = item["id"]
+                    st.rerun()
+            else:
+                col.button(
+                    f"{item['title']}\n{item['subtitle']}",
+                    key=f"locked_{item['id']}",
+                    use_container_width=True,
+                    disabled=True,
+                )
+
+
 def main() -> None:
     st.set_page_config(
         page_title="Family Puzzle Box",
@@ -105,7 +134,7 @@ def main() -> None:
     st.markdown(
         """
         <style>
-        .block-container { padding-top: 2rem; padding-bottom: 3.5rem; }
+        .block-container { padding-top: 2.75rem; padding-bottom: 3.5rem; }
         div[data-testid="stVerticalBlock"] > div { gap: 0.35rem; }
         div[data-testid="stHorizontalBlock"] {
             flex-wrap: nowrap !important;
@@ -136,17 +165,28 @@ def main() -> None:
     if player is None:
         return
 
+    st.session_state.setdefault("active_game", None)
+    active_game = st.session_state["active_game"]
+
     h_left, h_right = st.columns(2)
     h_left.markdown(f"**🧩 {player}**")
     if h_right.button("Switch", key="hub_switch_player_btn", use_container_width=True):
         st.session_state.pop("current_player", None)
+        st.session_state["active_game"] = None
         st.query_params.clear()
         st.rerun()
 
-    games = ["🧠 Mastermind"]
-    selected_game = st.selectbox("Puzzle", games, label_visibility="collapsed")
+    if active_game is None:
+        render_game_list(player)
+        return
 
-    if selected_game == "🧠 Mastermind":
+    nav_left, nav_right = st.columns(2)
+    if nav_left.button("← Games", key="back_to_games_btn", use_container_width=True):
+        st.session_state["active_game"] = None
+        st.rerun()
+    nav_right.markdown("**🧠 Mastermind**")
+
+    if active_game == "mastermind":
         render_mastermind(player=player)
 
 
