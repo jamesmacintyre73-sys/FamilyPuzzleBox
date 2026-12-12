@@ -5,6 +5,7 @@ import streamlit as st
 from Mastermind import render_mastermind
 from LightsOut import render_lights_out
 from Othello import render_othello
+from ConnectFour import render_connect4
 
 DATA_FILE = "mastermind_data.json"
 
@@ -12,22 +13,36 @@ PUZZLES = [
     {"id": "mastermind", "title": "🧠 Mastermind", "subtitle": "Code & pegs", "ready": True},
     {"id": "lights_out", "title": "💡 Lights Out", "subtitle": "Flip 5×5 grid", "ready": True},
     {"id": "othello", "title": "⚫ Othello", "subtitle": "Flip 8×8 discs", "ready": True},
+    {"id": "connect4", "title": "🔴 Connect Four", "subtitle": "Drop 4-in-a-row", "ready": True},
 ]
 
 
 def load_data() -> dict:
     if not os.path.exists(DATA_FILE):
-        return {"players": {}, "challenges": [], "othello_matches": [], "results": []}
+        return {
+            "players": {},
+            "challenges": [],
+            "othello_matches": [],
+            "connect4_matches": [],
+            "results": [],
+        }
     try:
         with open(DATA_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
         data.setdefault("players", {})
         data.setdefault("challenges", [])
         data.setdefault("othello_matches", [])
+        data.setdefault("connect4_matches", [])
         data.setdefault("results", [])
         return data
     except (json.JSONDecodeError, OSError):
-        return {"players": {}, "challenges": [], "othello_matches": [], "results": []}
+        return {
+            "players": {},
+            "challenges": [],
+            "othello_matches": [],
+            "connect4_matches": [],
+            "results": [],
+        }
 
 
 def save_data(data: dict) -> None:
@@ -36,14 +51,29 @@ def save_data(data: dict) -> None:
 
 
 def clear_game_cache(player: str | None = None) -> None:
-    prefixes = ("solo_game", "solo_draft", "create_challenge_draft", "match_draft_", "lo_game", "oth_solo")
+    prefixes = (
+        "solo_game",
+        "solo_draft",
+        "create_challenge_draft",
+        "match_draft_",
+        "lo_game",
+        "oth_solo",
+        "c4_solo",
+    )
     keys_to_remove = [
         k for k in st.session_state
         if k.startswith(prefixes)
         and (
             player is None
             or player in k
-            or k in ("solo_game", "solo_draft", "create_challenge_draft", "lo_game", "oth_solo")
+            or k in (
+                "solo_game",
+                "solo_draft",
+                "create_challenge_draft",
+                "lo_game",
+                "oth_solo",
+                "c4_solo",
+            )
         )
     ]
     for k in keys_to_remove:
@@ -207,6 +237,7 @@ def main() -> None:
         "mastermind": "**🧠 Mastermind**",
         "lights_out": "**💡 Lights Out**",
         "othello": "**⚫ Othello**",
+        "connect4": "**🔴 Connect Four**",
     }
     nav_left, nav_right = st.columns(2)
     if nav_left.button("← Games", key="back_to_games_btn", use_container_width=True):
@@ -221,6 +252,8 @@ def main() -> None:
         render_lights_out(player=player)
     elif active_game == "othello":
         render_othello(player=player)
+    elif active_game == "connect4":
+        render_connect4(player=player)
 
 
 if __name__ == "__main__":
