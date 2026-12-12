@@ -53,22 +53,16 @@ def evaluate_guess(secret: list[str], guess: list[str]) -> tuple[int, int]:
 
 
 def format_pegs(code: list[str]) -> str:
-    return " ".join(COLORS[c] for c in code)
+    return "".join(COLORS[c] for c in code)
 
 
 def format_slots(draft: list[str]) -> str:
-    slots = []
-    for i in range(CODE_LENGTH):
-        if i < len(draft):
-            slots.append(COLORS[draft[i]])
-        else:
-            slots.append("⬜")
-    return "  ".join(slots)
+    slots = [COLORS[draft[i]] if i < len(draft) else "⬜" for i in range(CODE_LENGTH)]
+    return " ".join(slots)
 
 
-def format_feedback(black: int, white: int) -> str:
-    pegs = ["⚫"] * black + ["⚪"] * white + ["▫️"] * (CODE_LENGTH - black - white)
-    return "".join(pegs)
+def format_clue(black: int, white: int) -> str:
+    return f"**{black}** exact · **{white}** wrong spot"
 
 
 def handle_auth(data: dict) -> str | None:
@@ -141,37 +135,37 @@ def handle_auth(data: dict) -> str | None:
 
 
 def render_tap_picker(draft_key: str, submit_label: str) -> list[str] | None:
-    """Tap-to-fill 4-color picker. Returns submitted guess list when Submit is tapped, else None."""
+    """Compact 2-column tap-to-fill 4-color picker for mobile screens."""
     draft = st.session_state.setdefault(draft_key, [])
 
-    st.markdown(f"**Code:** {format_slots(draft)}  `({len(draft)}/{CODE_LENGTH})`")
+    st.markdown(f"**Code:** {format_slots(draft)} &nbsp; `({len(draft)}/{CODE_LENGTH})`")
 
-    # 6 color buttons in 2 rows of 3 so they stay big and easy to tap on mobile
-    row1 = st.columns(3)
-    row2 = st.columns(3)
-    palette_cols = row1 + row2
+    for row_start in range(0, len(COLOR_NAMES), 2):
+        c_left, c_right = st.columns(2)
+        for col, cname in zip((c_left, c_right), COLOR_NAMES[row_start : row_start + 2]):
+            if col.button(
+                f"{COLORS[cname]} {cname}",
+                key=f"{draft_key}_pick_{cname}",
+                use_container_width=True,
+            ):
+                if len(draft) < CODE_LENGTH:
+                    draft.append(cname)
+                    st.session_state[draft_key] = draft
+                    st.rerun()
 
-    for idx, cname in enumerate(COLOR_NAMES):
-        label = f"{COLORS[cname]} {cname}"
-        if palette_cols[idx].button(label, key=f"{draft_key}_pick_{cname}", use_container_width=True):
-            if len(draft) < CODE_LENGTH:
-                draft.append(cname)
-                st.session_state[draft_key] = draft
-                st.rerun()
-
-    ctrl1, ctrl2, ctrl3 = st.columns([1, 1, 2])
-    if ctrl1.button("⌫ Back", key=f"{draft_key}_back", use_container_width=True):
+    b_left, b_right = st.columns(2)
+    if b_left.button("⌫ Back", key=f"{draft_key}_back", use_container_width=True):
         if draft:
             draft.pop()
             st.session_state[draft_key] = draft
             st.rerun()
 
-    if ctrl2.button("Clear", key=f"{draft_key}_clear", use_container_width=True):
+    if b_right.button("Clear", key=f"{draft_key}_clear", use_container_width=True):
         st.session_state[draft_key] = []
         st.rerun()
 
     ready = len(draft) == CODE_LENGTH
-    if ctrl3.button(
+    if st.button(
         submit_label,
         key=f"{draft_key}_submit",
         type="primary",
@@ -187,23 +181,18 @@ def render_tap_picker(draft_key: str, submit_label: str) -> list[str] | None:
 
 def render_history(guesses: list[list[str]], secret: list[str], status: str) -> None:
     if status == "won":
-        st.success(f"🎉 Cracked in **{len(guesses)}** guess{'es' if len(guesses) != 1 else ''}! Secret: {format_pegs(secret)}")
+        st.success(f"🎉 Cracked in **{len(guesses)}**! Secret: {format_pegs(secret)}")
     elif status == "lost":
-        st.error(f"Out of guesses! Secret code: {format_pegs(secret)}")
+        st.error(f"Out of guesses! Secret: {format_pegs(secret)}")
 
-    st.markdown(f"**Guesses:** {len(guesses)} / {MAX_GUESSES}")
-    if not guesses:
-        st.caption("Tap 4 colors above and hit Submit.")
-        return
+    with st.expander(f"📜 Guesses ({len(guesses)}/{MAX_GUESSES})", expanded=True):
+        if not guesses:
+            st.caption("Tap 4 colors above and submit.")
+            return
 
-    # Show newest guess first so you don't have to scroll down to see your latest feedback
-    indexed = list(enumerate(guesses, start=1))
-    for idx, g in reversed(indexed):
-        black, white = evaluate_guess(secret, g)
-        cols = st.columns([1, 4, 3])
-        cols[0].markdown(f"**#{idx}**")
-        cols[1].markdown(format_pegs(g))
-        cols[2].markdown(f"{format_feedback(black, white)} `{black}⚫ {white}⚪`")
+        for idx, g in reversed(list(enumerate(guesses, start=1))):
+            black, white = evaluate_guess(secret, g)
+            st.markdown(f"`#{idx}` &nbsp; {format_pegs(g)} &nbsp; → &nbsp; {format_clue(black, white)}")
 
 
 def render_solo_mode(player: str, data: dict) -> None:
@@ -217,9 +206,9 @@ def render_solo_mode(player: str, data: dict) -> None:
 
     game = st.session_state["solo_game"]
 
-    col_top1, col_top2 = st.columns([3, 2])
-    col_top1.markdown("### 🧩 Solo Codebreaker")
-    if col_top2.button("🔄 New Code", use_container_width=True):
+    h_left, h_right = st.columns(2)
+    h_left.markdown("**🧩 Solo Codebreaker**")
+    if h_right.button("🔄 New Code", use_container_width=True):
         st.session_state["solo_game"] = {
             "secret": [random.choice(COLOR_NAMES) for _ in range(CODE_LENGTH)],
             "guesses": [],
@@ -229,7 +218,7 @@ def render_solo_mode(player: str, data: dict) -> None:
         st.session_state["solo_draft"] = []
         st.rerun()
 
-    st.caption("⚫ Exact spot & color | ⚪ Right color, wrong spot | Duplicates OK")
+    st.caption("Duplicates allowed · Exact = right color & spot")
 
     if game["status"] == "playing":
         guess = render_tap_picker("solo_draft", "Submit Guess")
@@ -257,13 +246,12 @@ def render_solo_mode(player: str, data: dict) -> None:
                 save_data(data)
                 game["saved"] = True
             st.rerun()
-        st.divider()
 
     render_history(game["guesses"], game["secret"], game["status"])
 
 
 def render_match_mode(player: str, data: dict) -> None:
-    st.markdown("### ⚔️ 2-Player Family Challenges")
+    st.markdown("**⚔️ 2-Player Challenges**")
 
     incoming = [
         c for c in data["challenges"]
@@ -271,19 +259,19 @@ def render_match_mode(player: str, data: dict) -> None:
     ]
 
     if incoming:
-        st.markdown("#### 📬 Waiting for You to Crack")
+        st.markdown("**📬 Waiting for You**")
         challenge_labels = {
-            c["id"]: f"From {c['creator']} ({len(c['guesses'])}/{MAX_GUESSES} guesses used)"
+            c["id"]: f"From {c['creator']} ({len(c['guesses'])}/{MAX_GUESSES})"
             for c in incoming
         }
         selected_id = st.selectbox(
-            "Select active challenge:",
+            "Active challenge:",
             list(challenge_labels.keys()),
             format_func=lambda cid: challenge_labels[cid],
         )
         active = next(c for c in data["challenges"] if c["id"] == selected_id)
 
-        st.info(f"**{active['creator']}** set this code. Progress saves after every guess.")
+        st.caption(f"Code by **{active['creator']}** · Saves after each guess")
 
         if active["status"] == "playing":
             guess = render_tap_picker(f"match_draft_{active['id']}", "Submit Guess")
@@ -329,18 +317,17 @@ def render_match_mode(player: str, data: dict) -> None:
 
                 save_data(data)
                 st.rerun()
-            st.divider()
 
         render_history(active["guesses"], active["secret"], active["status"])
     else:
-        st.caption("No incoming challenges waiting for you right now.")
+        st.caption("No incoming challenges right now.")
 
     st.divider()
 
-    st.markdown("#### 🎯 Send a Secret Code")
+    st.markdown("**🎯 Send a Secret Code**")
     other_players = sorted([p for p in data["players"] if p != player])
     if not other_players:
-        st.info("Once another family member creates a profile, you can send them secret codes here!")
+        st.info("Once another family member joins, you can send them secret codes here.")
     else:
         target = st.selectbox("Challenge who?", other_players)
         secret_pick = render_tap_picker("create_challenge_draft", f"Send Code to {target}")
@@ -357,7 +344,7 @@ def render_match_mode(player: str, data: dict) -> None:
                 }
             )
             save_data(data)
-            st.success(f"Secret code sent to **{target}**!")
+            st.success(f"Sent secret code to **{target}**!")
             st.rerun()
 
     outgoing = [
@@ -365,13 +352,13 @@ def render_match_mode(player: str, data: dict) -> None:
         if c["creator"] == player and c["status"] == "playing"
     ]
     if outgoing:
-        st.markdown("#### ⏳ Waiting on Others")
+        st.markdown("**⏳ Waiting on Others**")
         for c in outgoing:
-            st.caption(f"• **{c['target']}** — {len(c['guesses'])}/{MAX_GUESSES} guesses used so far")
+            st.caption(f"• **{c['target']}** — {len(c['guesses'])}/{MAX_GUESSES} used")
 
 
 def render_mastermind_leaderboard(player: str, data: dict) -> None:
-    st.markdown("### 🏆 Mastermind Leaderboard")
+    st.markdown("**🏆 Leaderboard**")
     mm_results = [r for r in data["results"] if r.get("game") == "mastermind"]
 
     tab_solo, tab_match, tab_h2h = st.tabs(["Solo Best", "Match Standings", "Head-to-Head"])
@@ -477,6 +464,16 @@ def render_mastermind_leaderboard(player: str, data: dict) -> None:
 
 
 def render_mastermind(player: str | None = None) -> None:
+    st.markdown(
+        """
+        <style>
+        .block-container { padding-top: 2.2rem; padding-bottom: 1.5rem; }
+        div[data-testid="stVerticalBlock"] > div { gap: 0.45rem; }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
     data = load_data()
 
     if player is None:
@@ -488,16 +485,17 @@ def render_mastermind(player: str | None = None) -> None:
         1 for c in data["challenges"]
         if c["target"] == player and c["status"] == "playing"
     )
-    badge = f" ({incoming_count} waiting!)" if incoming_count else ""
+    badge = f" ({incoming_count})" if incoming_count else ""
 
-    st.markdown(f"### 🧠 Mastermind — *{player}*")
-    if st.button("Switch Player", key="switch_player_btn"):
+    h_left, h_right = st.columns(2)
+    h_left.markdown(f"**🧠 {player}**")
+    if h_right.button("Switch", key="switch_player_btn", use_container_width=True):
         st.session_state.pop("current_player", None)
         st.query_params.clear()
         st.rerun()
 
     tab_solo, tab_match, tab_lb = st.tabs(
-        ["🎯 Solo Play", f"⚔️ Family Match{badge}", "🏆 Leaderboard"]
+        ["🎯 Solo", f"⚔️ Match{badge}", "🏆 Ranks"]
     )
 
     with tab_solo:
