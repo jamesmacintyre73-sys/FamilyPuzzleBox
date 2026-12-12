@@ -64,8 +64,8 @@ def format_slots(draft: list[str]) -> str:
 def format_feedback_html(black: int, white: int) -> str:
     pegs = ("⚫" * black) + ("⚪" * white)
     if not pegs:
-        pegs = "—"
-    return f"{pegs} <b>({black}⚫ {white}⚪)</b>"
+        return "<i>No pegs</i>"
+    return f"<b>{pegs}</b>"
 
 
 def handle_auth(data: dict) -> str | None:
