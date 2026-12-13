@@ -1,6 +1,6 @@
 import json
 import os
-from datetime import date
+from datetime import date, timedelta
 import streamlit as st
 from Mastermind import render_mastermind
 from LightsOut import render_lights_out
@@ -18,36 +18,36 @@ PUZZLES = [
     {"id": "mahjong", "title": "🀄 Mahjong", "subtitle": "Match 3D tiles", "ready": True},
 ]
 
+GAME_BADGES = {
+    "mastermind": "🧠",
+    "lights_out": "💡",
+    "othello": "⚫",
+    "connect4": "🔴",
+    "mahjong": "🀄",
+}
+
 
 def load_data() -> dict:
+    default = {
+        "players": {},
+        "challenges": [],
+        "othello_matches": [],
+        "connect4_matches": [],
+        "mahjong_challenges": [],
+        "results": [],
+    }
     if not os.path.exists(DATA_FILE):
-        return {
-            "players": {},
-            "challenges": [],
-            "othello_matches": [],
-            "connect4_matches": [],
-            "mahjong_challenges": [],
-            "results": [],
-        }
+        return default
     try:
         with open(DATA_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
-        data.setdefault("players", {})
-        data.setdefault("challenges", [])
-        data.setdefault("othello_matches", [])
-        data.setdefault("connect4_matches", [])
-        data.setdefault("mahjong_challenges", [])
-        data.setdefault("results", [])
+        if not isinstance(data, dict):
+            return default
+        for key, val in default.items():
+            data.setdefault(key, json.loads(json.dumps(val)))
         return data
     except (json.JSONDecodeError, OSError):
-        return {
-            "players": {},
-            "challenges": [],
-            "othello_matches": [],
-            "connect4_matches": [],
-            "mahjong_challenges": [],
-            "results": [],
-        }
+        return default
 
 
 def save_data(data: dict) -> None:
@@ -69,12 +69,15 @@ def clear_game_cache(player: str | None = None) -> None:
         "mj_active_ch",
     )
     keys_to_remove = [
-        k for k in st.session_state
-        if k.startswith(prefixes)
+        k
+        for k in st.session_state
+        if isinstance(k, str)
+        and k.startswith(prefixes)
         and (
             player is None
             or player in k
-            or k in (
+            or k
+            in (
                 "solo_game",
                 "solo_draft",
                 "create_challenge_draft",
@@ -87,6 +90,36 @@ def clear_game_cache(player: str | None = None) -> None:
     ]
     for k in keys_to_remove:
         st.session_state.pop(k, None)
+
+
+def get_weekly_badges(data: dict, player: str) -> str:
+    """Return weekly champion emojis earned by `player` since most recent Monday."""
+    today = date.today()
+    monday = today - timedelta(days=today.weekday())
+    monday_str = str(monday)
+
+    week_rows = [
+        r
+        for r in data.get("results", [])
+        if str(r.get("date", "")) >= monday_str and r.get("won") is True
+    ]
+    if not week_rows:
+        return ""
+
+    earned: list[str] = []
+    for game_id, emoji in GAME_BADGES.items():
+        counts: dict[str, int] = {}
+        for r in week_rows:
+            if r.get("game") == game_id and r.get("player"):
+                p_name = r["player"]
+                counts[p_name] = counts.get(p_name, 0) + 1
+        if counts:
+            top_wins = max(counts.values())
+            leaders = [p for p, cnt in counts.items() if cnt == top_wins]
+            if player in leaders:
+                earned.append(emoji)
+
+    return " ".join(earned)
 
 
 def handle_auth(data: dict) -> str | None:
@@ -110,7 +143,7 @@ def handle_auth(data: dict) -> str | None:
             st.query_params["pin"] = url_pin
             return matched_name
 
-    st.subheader("🔐 Family Puzzle Box")
+    st.subheader("🔐 Puzzle Box")
     st.caption("Sign in once, then tap **Add to Home Screen** on your phone to stay logged in automatically.")
 
     existing_players = sorted(data["players"].keys())
@@ -187,7 +220,7 @@ def render_game_list(player: str) -> None:
 
 def main() -> None:
     st.set_page_config(
-        page_title="Family Puzzle Box",
+        page_title="Puzzle Box",
         page_icon="🧩",
         layout="centered",
     )
@@ -229,8 +262,11 @@ def main() -> None:
     st.session_state.setdefault("active_game", None)
     active_game = st.session_state["active_game"]
 
+    badges = get_weekly_badges(data, player)
+    badge_suffix = f" {badges}" if badges else ""
+
     h_left, h_right = st.columns(2)
-    h_left.markdown(f"**🧩 {player}**")
+    h_left.markdown(f"**🧩 {player}**{badge_suffix}")
     if h_right.button("Switch", key="hub_switch_player_btn", use_container_width=True):
         clear_game_cache()
         st.session_state.pop("current_player", None)
