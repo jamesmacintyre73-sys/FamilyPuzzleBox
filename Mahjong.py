@@ -13,32 +13,32 @@ GRID_COLS = 6
 
 IDENTICAL_TILES = [
     ("🀄", "Red Dragon"),
-    ("🀅", "Green Dragon"),
-    ("🀆", "White Dragon"),
-    ("🀀", "East Wind"),
-    ("🀁", "South Wind"),
-    ("🀂", "West Wind"),
-    ("🀃", "North Wind"),
-    ("🀐", "1 Bamboo"),
-    ("🀑", "2 Bamboo"),
-    ("🀒", "3 Bamboo"),
-    ("🀓", "4 Bamboo"),
-    ("🀔", "5 Bamboo"),
-    ("🀙", "1 Dot"),
-    ("🀚", "2 Dot"),
-    ("🀛", "3 Dot"),
-    ("🀜", "4 Dot"),
-    ("🀝", "5 Dot"),
-    ("🀇", "1 Char"),
-    ("🀈", "2 Char"),
-    ("🀉", "3 Char"),
+    ("🟩", "Green Dragon"),
+    ("⬜", "White Dragon"),
+    ("🌪️", "East Wind"),
+    ("🌊", "South Wind"),
+    ("🍃", "West Wind"),
+    ("❄️", "North Wind"),
+    ("🎋1", "1 Bamboo"),
+    ("🎋2", "2 Bamboo"),
+    ("🎋3", "3 Bamboo"),
+    ("🎋4", "4 Bamboo"),
+    ("🎋5", "5 Bamboo"),
+    ("🔴1", "1 Dot"),
+    ("🔴2", "2 Dot"),
+    ("🔴3", "3 Dot"),
+    ("🔴4", "4 Dot"),
+    ("🔴5", "5 Dot"),
+    ("🔷1", "1 Char"),
+    ("🔷2", "2 Char"),
+    ("🔷3", "3 Char"),
 ]
 
 SEASON_TILES = [
     ("🌸", "Spring"),
     ("☀️", "Summer"),
     ("🍂", "Autumn"),
-    ("❄️", "Winter"),
+    ("⛄", "Winter"),
 ]
 
 FLOWER_TILES = [
@@ -145,7 +145,6 @@ def _build_pair_deck(rng: random.Random, num_pairs: int) -> list[tuple[dict, dic
         )
     )
 
-    # Official Mahjong has 4 copies (2 pairs) per standard tile
     pair_pool: list[tuple[str, str]] = []
     for sym, name in IDENTICAL_TILES:
         pair_pool.append((sym, name))
@@ -313,7 +312,27 @@ def _format_duration(seconds: float) -> str:
     return f"{mins}:{rem:02d}"
 
 
+def _inject_mahjong_style() -> None:
+    st.markdown(
+        """
+        <style>
+        div[data-testid="stHorizontalBlock"] button {
+            min-height: 2.55rem !important;
+            padding: 0.22rem 0.08rem !important;
+            font-size: 0.80rem !important;
+            font-weight: 700 !important;
+            line-height: 1.05 !important;
+            border-radius: 8px !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def _render_board_ui(game: dict, key_prefix: str) -> None:
+    _inject_mahjong_style()
+
     tiles = game["tiles"]
     active = [t for t in tiles if not t["removed"]]
     free_ids = {t["id"] for t in active if is_tile_free(t, active)}
@@ -365,7 +384,7 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
             f"Selected: **{selected_tile['sym']} {selected_tile['name']}** — tap its matching free tile."
         )
     else:
-        st.caption("Tap any lit free tile, then tap its match. Seasons 🌸☀️🍂❄️ & Flowers 🌺🌻🌼🌷 match within their group.")
+        st.caption("Tap any lit free tile, then tap its match. Seasons 🌸☀️🍂⛄ & Flowers 🌺🌻🌼🌷 match within their group.")
 
     top_cell: dict[tuple[int, int], dict] = {}
     for t in active:
@@ -382,7 +401,7 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
             tile = top_cell.get((r, c))
             if tile is None:
                 cols[c].button(
-                    " ",
+                    "·",
                     key=f"{key_prefix}_empty_{r}_{c}",
                     use_container_width=True,
                     disabled=True,
@@ -393,7 +412,7 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
                 is_sel = tid == game["selected_id"]
                 is_hint = tid in game["hint_ids"]
 
-                prefix = "✅" if is_sel else ("💡" if is_hint else "")
+                prefix = "✓" if is_sel else ("!" if is_hint else "")
                 label = f"{prefix}{tile['sym']}{layer_tag[tile['layer']]}"
                 btn_type = "primary" if (is_sel or is_hint) else "secondary"
 
