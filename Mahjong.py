@@ -145,8 +145,15 @@ def _build_pair_deck(rng: random.Random, num_pairs: int) -> list[tuple[dict, dic
         )
     )
 
-    remaining = num_pairs - len(pairs)
-    chosen_std = rng.sample(IDENTICAL_TILES, remaining)
+    # Official Mahjong has 4 copies (2 pairs) per standard tile
+    pair_pool: list[tuple[str, str]] = []
+    for sym, name in IDENTICAL_TILES:
+        pair_pool.append((sym, name))
+        pair_pool.append((sym, name))
+
+    needed = max(0, num_pairs - len(pairs))
+    sample_count = min(needed, len(pair_pool))
+    chosen_std = rng.sample(pair_pool, sample_count)
     for sym, name in chosen_std:
         pairs.append(
             (
@@ -155,12 +162,20 @@ def _build_pair_deck(rng: random.Random, num_pairs: int) -> list[tuple[dict, dic
             )
         )
 
+    while len(pairs) < num_pairs:
+        sym, name = rng.choice(IDENTICAL_TILES)
+        pairs.append(
+            (
+                {"sym": sym, "name": name, "group": f"STD_{sym}"},
+                {"sym": sym, "name": name, "group": f"STD_{sym}"},
+            )
+        )
+
     rng.shuffle(pairs)
-    return pairs
+    return pairs[:num_pairs]
 
 
 def generate_solvable_board(seed: int) -> list[dict]:
-    """Generate a guaranteed-solvable 44-tile deal without recursive lockups."""
     coords = _pyramid_coords()
     num_tiles = len(coords)
 
