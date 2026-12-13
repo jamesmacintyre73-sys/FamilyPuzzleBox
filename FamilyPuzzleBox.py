@@ -6,6 +6,7 @@ from Mastermind import render_mastermind
 from LightsOut import render_lights_out
 from Othello import render_othello
 from ConnectFour import render_connect4
+from Mahjong import render_mahjong
 
 DATA_FILE = "mastermind_data.json"
 
@@ -14,6 +15,7 @@ PUZZLES = [
     {"id": "lights_out", "title": "💡 Lights Out", "subtitle": "Flip 5×5 grid", "ready": True},
     {"id": "othello", "title": "⚫ Othello", "subtitle": "Flip 8×8 discs", "ready": True},
     {"id": "connect4", "title": "🔴 Connect Four", "subtitle": "Drop 4-in-a-row", "ready": True},
+    {"id": "mahjong", "title": "🀄 Mahjong", "subtitle": "Match 3D tiles", "ready": True},
 ]
 
 
@@ -24,6 +26,7 @@ def load_data() -> dict:
             "challenges": [],
             "othello_matches": [],
             "connect4_matches": [],
+            "mahjong_challenges": [],
             "results": [],
         }
     try:
@@ -33,6 +36,7 @@ def load_data() -> dict:
         data.setdefault("challenges", [])
         data.setdefault("othello_matches", [])
         data.setdefault("connect4_matches", [])
+        data.setdefault("mahjong_challenges", [])
         data.setdefault("results", [])
         return data
     except (json.JSONDecodeError, OSError):
@@ -41,6 +45,7 @@ def load_data() -> dict:
             "challenges": [],
             "othello_matches": [],
             "connect4_matches": [],
+            "mahjong_challenges": [],
             "results": [],
         }
 
@@ -59,6 +64,9 @@ def clear_game_cache(player: str | None = None) -> None:
         "lo_game",
         "oth_solo",
         "c4_solo",
+        "mj_solo",
+        "mj_ch_board",
+        "mj_active_ch",
     )
     keys_to_remove = [
         k for k in st.session_state
@@ -73,6 +81,7 @@ def clear_game_cache(player: str | None = None) -> None:
                 "lo_game",
                 "oth_solo",
                 "c4_solo",
+                "mj_solo",
             )
         )
     ]
@@ -238,6 +247,7 @@ def main() -> None:
         "lights_out": "**💡 Lights Out**",
         "othello": "**⚫ Othello**",
         "connect4": "**🔴 Connect Four**",
+        "mahjong": "**🀄 Mahjong**",
     }
     nav_left, nav_right = st.columns(2)
     if nav_left.button("← Games", key="back_to_games_btn", use_container_width=True):
@@ -254,6 +264,8 @@ def main() -> None:
         render_othello(player=player)
     elif active_game == "connect4":
         render_connect4(player=player)
+    elif active_game == "mahjong":
+        render_mahjong(player=player)
 
 
 if __name__ == "__main__":
