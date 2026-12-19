@@ -36,6 +36,7 @@ except ImportError:
         with open(DATA_FILE, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
 
+
 BOARD_SIZE = 8
 EMPTY = 0
 BLACK = 1
@@ -302,6 +303,7 @@ def render_solo_othello(player: str, data: dict) -> None:
             game["saved"] = True
             data.clear()
             data.update(latest_data)
+            st.toast(f"Othello finished ({b_final}–{w_final})")
 
         st.rerun()
 
@@ -313,20 +315,71 @@ def render_match_othello(player: str, data: dict) -> None:
         if m["status"] == "playing" and player in (m["black"], m["white"])
     ]
 
+    r_l, r_r = st.columns([3, 1])
+    r_l.markdown("**⚔️ Active Matches**")
+    if r_r.button("🔄 Refresh", key=f"oth_match_refresh_{player}", use_container_width=True):
+        st.rerun()
+
+    flash = st.session_state.pop("oth_flash", None)
+    if flash:
+        st.toast(flash)
+
     if my_active:
+        opp_groups: dict[str, list[dict]] = {}
+        for m in sorted(my_active, key=lambda x: str(x["id"])):
+            opp = m["white"] if m["black"] == player else m["black"]
+            opp_groups.setdefault(opp, []).append(m)
+
+        match_nums: dict[str, int] = {}
+        opp_totals: dict[str, int] = {}
+        for opp, group in opp_groups.items():
+            opp_totals[opp] = len(group)
+            for idx, m in enumerate(group, start=1):
+                match_nums[str(m["id"])] = idx
+
+        def _short_name(m: dict) -> str:
+            opp = m["white"] if m["black"] == player else m["black"]
+            num = f" #{match_nums[str(m['id'])]}" if opp_totals[opp] > 1 else ""
+            return f"vs {opp}{num}"
+
         def _label(m: dict) -> str:
             opp = m["white"] if m["black"] == player else m["black"]
-            my_color = "⚫" if m["black"] == player else "⚪"
+            my_disc = "⚫" if m["black"] == player else "⚪"
             turn_tag = "YOUR TURN" if m["turn"] == player else f"Waiting on {opp}"
-            return f"vs {opp} ({my_color}) · {turn_tag}"
+            return f"{_short_name(m)} ({my_disc}) · {turn_tag}"
 
-        selected_id = st.selectbox(
-            "Active match:",
-            [m["id"] for m in my_active],
-            format_func=lambda mid: _label(next(m for m in my_active if m["id"] == mid)),
-            key=f"oth_match_sel_{player}",
+        ordered_active = sorted(
+            my_active,
+            key=lambda m: (
+                (m["white"] if m["black"] == player else m["black"]).lower(),
+                match_nums[str(m["id"])],
+            ),
         )
-        match = next(m for m in my_active if m["id"] == selected_id)
+        valid_ids = [m["id"] for m in ordered_active]
+        sel_key = f"oth_match_sel_{player}"
+
+        wanted_id = st.session_state.pop("oth_active_match_id", None)
+        if wanted_id in valid_ids:
+            st.session_state[sel_key] = wanted_id
+        elif st.session_state.get(sel_key) not in valid_ids:
+            st.session_state[sel_key] = valid_ids[0]
+
+        # Only show the dropdown when playing against 2+ different opponents
+        if len(opp_groups) > 1:
+            selected_id = st.selectbox(
+                "Active match:",
+                valid_ids,
+                format_func=lambda mid: _label(next(m for m in ordered_active if m["id"] == mid)),
+                key=sel_key,
+                label_visibility="collapsed",
+            )
+            match = next(m for m in ordered_active if m["id"] == selected_id)
+        else:
+            match = next(
+                (m for m in ordered_active if m["id"] == st.session_state[sel_key]),
+                ordered_active[0],
+            )
+
         board = match["board"]
         black_cnt, white_cnt = count_discs(board)
         my_color = BLACK if match["black"] == player else WHITE
@@ -336,10 +389,26 @@ def render_match_othello(player: str, data: dict) -> None:
         c1.markdown(f"**⚫ {match['black']}:** `{black_cnt}`")
         c2.markdown(f"**⚪ {match['white']}:** `{white_cnt}`")
 
-        if is_my_turn:
-            st.caption(f"Your turn ({'⚫' if my_color == BLACK else '⚪'}) — tap a 🔸 square. Saves immediately.")
-        else:
-            st.info(f"⏳ Waiting on **{match['turn']}** to make their move.")
+        status_icon = "🟢" if is_my_turn else "⏳"
+        turn_text = "Your turn" if is_my_turn else f"Waiting on {match['turn']}"
+        st.markdown(f"**{_short_name(match)}** · {status_icon} {turn_text}")
+
+        if not is_my_turn:
+            next_waiting = next(
+                (m for m in ordered_active if m["id"] != match["id"] and m["turn"] == player),
+                None,
+            )
+            if next_waiting:
+                if st.button(
+                    f"➡️ Next ({_short_name(next_waiting)})",
+                    key=f"oth_next_wait_{player}_{match['id']}",
+                    type="primary",
+                    use_container_width=True,
+                ):
+                    st.session_state["oth_active_match_id"] = next_waiting["id"]
+                    st.rerun()
+            else:
+                st.caption("✅ All caught up!")
 
         valid_moves = get_valid_moves(board, my_color) if is_my_turn else {}
         move = _render_board_grid(
@@ -350,58 +419,90 @@ def render_match_othello(player: str, data: dict) -> None:
         )
 
         if move is not None and is_my_turn:
-            board = apply_move(board, move[0], move[1], my_color)
-
             latest_data = load_data()
             latest_matches = latest_data.setdefault("othello_matches", [])
             latest_match = next((m for m in latest_matches if m["id"] == match["id"]), None)
-            if latest_match is not None:
-                latest_match["board"] = board
+            if latest_match is None or latest_match["status"] != "playing" or latest_match["turn"] != player:
+                st.warning("Match state just updated — refreshing!")
+                st.rerun()
 
-                opp_player = latest_match["white"] if my_color == BLACK else latest_match["black"]
-                opp_color = WHITE if my_color == BLACK else BLACK
+            board = apply_move(latest_match["board"], move[0], move[1], my_color)
+            latest_match["board"] = board
 
-                my_next = get_valid_moves(board, my_color)
-                opp_next = get_valid_moves(board, opp_color)
+            opp_player = latest_match["white"] if my_color == BLACK else latest_match["black"]
+            opp_color = WHITE if my_color == BLACK else BLACK
+            match_tag = _short_name(latest_match)
 
-                if not my_next and not opp_next:
-                    latest_match["status"] = "finished"
-                    b_final, w_final = count_discs(board)
-                    black_won = b_final > w_final
-                    white_won = w_final > b_final
-                    latest_data.setdefault("results", []).extend(
-                        [
-                            {
-                                "game": "othello",
-                                "mode": "match",
-                                "player": latest_match["black"],
-                                "opponent": latest_match["white"],
-                                "won": black_won,
-                                "score": f"{b_final}-{w_final}",
-                                "date": str(date.today()),
-                            },
-                            {
-                                "game": "othello",
-                                "mode": "match",
-                                "player": latest_match["white"],
-                                "opponent": latest_match["black"],
-                                "won": white_won,
-                                "score": f"{w_final}-{b_final}",
-                                "date": str(date.today()),
-                            },
-                        ]
-                    )
-                elif opp_next:
-                    latest_match["turn"] = opp_player
+            my_next = get_valid_moves(board, my_color)
+            opp_next = get_valid_moves(board, opp_color)
+
+            if not my_next and not opp_next:
+                latest_match["status"] = "finished"
+                b_final, w_final = count_discs(board)
+                black_won = b_final > w_final
+                white_won = w_final > b_final
+                latest_data.setdefault("results", []).extend(
+                    [
+                        {
+                            "game": "othello",
+                            "mode": "match",
+                            "player": latest_match["black"],
+                            "opponent": latest_match["white"],
+                            "won": black_won,
+                            "score": f"{b_final}-{w_final}",
+                            "date": str(date.today()),
+                        },
+                        {
+                            "game": "othello",
+                            "mode": "match",
+                            "player": latest_match["white"],
+                            "opponent": latest_match["black"],
+                            "won": white_won,
+                            "score": f"{w_final}-{b_final}",
+                            "date": str(date.today()),
+                        },
+                    ]
+                )
+                if b_final == w_final:
+                    st.session_state["oth_flash"] = f"🤝 Draw on {match_tag} ({b_final}–{w_final})."
                 else:
-                    latest_match["turn"] = player
+                    won_match = (my_color == BLACK and black_won) or (my_color == WHITE and white_won)
+                    st.session_state["oth_flash"] = (
+                        f"🏆 Won {match_tag} ({b_final}–{w_final})!"
+                        if won_match
+                        else f"Finished {match_tag} ({b_final}–{w_final})."
+                    )
+            elif opp_next:
+                latest_match["turn"] = opp_player
+            else:
+                latest_match["turn"] = player
+                st.session_state["oth_flash"] = f"{opp_player} had no moves — your turn again on {match_tag}!"
 
-                save_data(latest_data)
-                data.clear()
-                data.update(latest_data)
+            save_data(latest_data)
+            data.clear()
+            data.update(latest_data)
+            st.session_state["oth_active_match_id"] = latest_match["id"]
             st.rerun()
     else:
         st.caption("No active 2-player Othello matches right now.")
+
+    recent_done = [
+        m for m in reversed(matches)
+        if m["status"] == "finished" and player in (m["black"], m["white"])
+    ][:5]
+    if recent_done:
+        with st.expander("Recent Finished Matches"):
+            for m in recent_done:
+                opp = m["white"] if m["black"] == player else m["black"]
+                b_cnt, w_cnt = count_discs(m["board"])
+                if b_cnt == w_cnt:
+                    outcome = f"🤝 Draw ({b_cnt}–{w_cnt})"
+                else:
+                    my_won = (m["black"] == player and b_cnt > w_cnt) or (
+                        m["white"] == player and w_cnt > b_cnt
+                    )
+                    outcome = f"🏆 Won ({b_cnt}–{w_cnt})" if my_won else f"Lost ({b_cnt}–{w_cnt})"
+                st.markdown(f"- vs **{opp}** — {outcome} · {m.get('created', '')}")
 
     st.divider()
     st.markdown("**➕ Start New 2-Player Match**")
@@ -410,14 +511,22 @@ def render_match_othello(player: str, data: dict) -> None:
         st.info("Once another family member joins, you can start a match here.")
     else:
         opp = st.selectbox("Play against:", other_players, key=f"oth_new_opp_{player}")
-        if st.button(f"Start Match vs {opp} (You play ⚫)", key=f"oth_start_{player}", type="primary", use_container_width=True):
+        if st.button(
+            f"Start Match vs {opp} (Random Starter)",
+            key=f"oth_start_{player}",
+            type="primary",
+            use_container_width=True,
+        ):
             latest_data = load_data()
+            first_player = random.choice([player, opp])
+            second_player = opp if first_player == player else player
+            new_id = str(uuid.uuid4())[:8]
             latest_data.setdefault("othello_matches", []).append(
                 {
-                    "id": str(uuid.uuid4())[:8],
-                    "black": player,
-                    "white": opp,
-                    "turn": player,
+                    "id": new_id,
+                    "black": first_player,
+                    "white": second_player,
+                    "turn": first_player,
                     "board": new_board(),
                     "status": "playing",
                     "created": str(date.today()),
@@ -426,7 +535,9 @@ def render_match_othello(player: str, data: dict) -> None:
             save_data(latest_data)
             data.clear()
             data.update(latest_data)
-            st.success(f"Match started against **{opp}**!")
+            st.session_state["oth_active_match_id"] = new_id
+            who_tag = "You go first (⚫)" if first_player == player else f"{opp} goes first (⚫)"
+            st.session_state["oth_flash"] = f"Started match vs {opp}! {who_tag}."
             st.rerun()
 
 
@@ -475,18 +586,37 @@ def render_othello(player: str | None = None) -> None:
     )
     badge = f" ({my_turn_count})" if my_turn_count else ""
 
-    tab_solo, tab_match, tab_lb = st.tabs(
-        ["🎯 Solo", f"⚔️ Match{badge}", "🏆 Ranks"]
+    if "oth_view" not in st.session_state:
+        st.session_state["oth_view"] = "Match" if my_turn_count > 0 else "Solo"
+
+    options = ["Solo", "Match", "Ranks"]
+    current_view = st.session_state["oth_view"]
+    if current_view not in options:
+        current_view = "Solo"
+
+    labels = {
+        "Solo": "🎯 Solo",
+        "Match": f"⚔️ Match{badge}",
+        "Ranks": "🏆 Ranks",
+    }
+
+    selected = st.radio(
+        "Othello View",
+        options=options,
+        index=options.index(current_view),
+        format_func=lambda k: labels[k],
+        horizontal=True,
+        label_visibility="collapsed",
+        key=f"oth_view_radio_{player}",
     )
+    st.session_state["oth_view"] = selected
 
-    with tab_solo:
+    if selected == "Solo":
         render_solo_othello(player, data)
-
-    with tab_match:
+    elif selected == "Match":
         render_match_othello(player, data)
-
-    with tab_lb:
-        render_othello_leaderboard(player, load_data())
+    else:
+        render_othello_leaderboard(player, data)
 
 
 if __name__ == "__main__":
