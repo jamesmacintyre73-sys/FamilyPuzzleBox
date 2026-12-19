@@ -1,4 +1,3 @@
-
 import json
 import os
 import tempfile
@@ -425,14 +424,7 @@ def main() -> None:
     badges = get_weekly_badges(data, player)
     badge_suffix = f" {badges}" if badges else ""
 
-    h_left, h_right = st.columns(2)
-    h_left.markdown(f"**Puzzle Box** · 🧩 {player}{badge_suffix}")
-    if h_right.button("Switch", key="hub_switch_player_btn", use_container_width=True):
-        clear_game_cache()
-        st.session_state.pop("current_player", None)
-        st.session_state["active_game"] = None
-        st.query_params.clear()
-        st.rerun()
+    st.markdown(f"**Puzzle Box** · 🧩 {player}{badge_suffix}")
 
     status = st.session_state.get("gist_status")
     if status and status != "connected":
