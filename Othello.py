@@ -586,13 +586,14 @@ def render_othello(player: str | None = None) -> None:
     )
     badge = f" ({my_turn_count})" if my_turn_count else ""
 
-    if "oth_view" not in st.session_state:
-        st.session_state["oth_view"] = "Match" if my_turn_count > 0 else "Solo"
-
     options = ["Solo", "Match", "Ranks"]
-    current_view = st.session_state["oth_view"]
+    current_view = st.session_state.get("oth_view", "Match" if my_turn_count > 0 else "Solo")
     if current_view not in options:
         current_view = "Solo"
+
+    radio_key = f"oth_view_radio_{player}_{my_turn_count}"
+    if radio_key not in st.session_state:
+        st.session_state[radio_key] = current_view
 
     labels = {
         "Solo": "🎯 Solo",
@@ -603,11 +604,10 @@ def render_othello(player: str | None = None) -> None:
     selected = st.radio(
         "Othello View",
         options=options,
-        index=options.index(current_view),
         format_func=lambda k: labels[k],
         horizontal=True,
         label_visibility="collapsed",
-        key=f"oth_view_radio_{player}",
+        key=radio_key,
     )
     st.session_state["oth_view"] = selected
 
