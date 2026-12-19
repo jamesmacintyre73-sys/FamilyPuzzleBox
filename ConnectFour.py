@@ -134,26 +134,21 @@ def _evaluate_board(board: list[list[int]], bot_color: int) -> int:
     opp_color = RED if bot_color == YELLOW else YELLOW
     score = 0
 
-    # Slight center preference (balanced so it doesn't blindly stack col 4)
     center_col = [board[r][COLS // 2] for r in range(ROWS)]
     score += center_col.count(bot_color) * 3
 
-    # Horizontal windows
     for r in range(ROWS):
         for c in range(COLS - 3):
             score += _score_window([board[r][c + i] for i in range(4)], bot_color, opp_color)
 
-    # Vertical windows
     for r in range(ROWS - 3):
         for c in range(COLS):
             score += _score_window([board[r + i][c] for i in range(4)], bot_color, opp_color)
 
-    # Diagonal down-right
     for r in range(ROWS - 3):
         for c in range(COLS - 3):
             score += _score_window([board[r + i][c + i] for i in range(4)], bot_color, opp_color)
 
-    # Diagonal up-right
     for r in range(3, ROWS):
         for c in range(COLS - 3):
             score += _score_window([board[r - i][c + i] for i in range(4)], bot_color, opp_color)
@@ -178,7 +173,6 @@ def _minimax(
     if depth == 0 or not valid:
         return None, _evaluate_board(board, bot_color)
 
-    # Search center columns first for faster alpha-beta pruning
     valid.sort(key=lambda c: abs(c - COLS // 2))
 
     if maximizing:
@@ -219,38 +213,35 @@ def choose_bot_col(board: list[list[int]], bot_color: int) -> int | None:
         return None
     opp_color = RED if bot_color == YELLOW else YELLOW
 
-    # 1. Immediate win
     for col in valid:
         test_b, _ = drop_disc(board, col, bot_color)
         if check_winner(test_b, bot_color):
             return col
 
-    # 2. Immediate block
     for col in valid:
         test_b, _ = drop_disc(board, col, opp_color)
         if check_winner(test_b, opp_color):
             return col
 
-    # 3. 4-ply Minimax lookahead
     col, _ = _minimax(board, 4, float("-inf"), float("inf"), True, bot_color, opp_color)
     return col if col is not None else random.choice(valid)
 
 
-def _new_solo_state(mode: str = "bot") -> dict:
+def _new_solo_state() -> dict:
     starter = random.choice([RED, YELLOW])
     board = new_board()
     moves = 0
 
-    if mode == "bot" and starter == YELLOW:
+    if starter == YELLOW:
         bot_col = choose_bot_col(board, YELLOW)
         if bot_col is not None:
             board, _ = drop_disc(board, bot_col, YELLOW)
             moves = 1
 
     return {
-        "mode": mode,       # "bot" or "pass_play"
-        "starter": starter, # RED or YELLOW
-        "turn": YELLOW if (mode == "pass_play" and starter == YELLOW) else RED,
+        "mode": "bot",
+        "starter": starter,
+        "turn": RED,
         "board": board,
         "status": "playing",
         "winner": None,
@@ -307,60 +298,25 @@ def _render_board_and_controls(
 
 def render_solo_connect4(player: str, data: dict) -> None:
     state_key = f"c4_solo_{player}"
-    mode_key = f"c4_solo_mode_{player}"
-    selected_mode = st.session_state.get(mode_key, "bot")
-
-    mode_choice = st.radio(
-        "Solo mode",
-        options=["bot", "pass_play"],
-        format_func=lambda m: "🤖 vs Bot" if m == "bot" else "👥 2P Pass & Play",
-        index=0 if selected_mode == "bot" else 1,
-        horizontal=True,
-        key=f"c4_mode_radio_{player}",
-        label_visibility="collapsed",
-    )
-    if mode_choice != selected_mode:
-        st.session_state[mode_key] = mode_choice
-        st.session_state[state_key] = _new_solo_state(mode_choice)
-        st.rerun()
-
-    if state_key not in st.session_state:
-        st.session_state[state_key] = _new_solo_state(mode_choice)
+    if state_key not in st.session_state or st.session_state[state_key].get("mode") != "bot":
+        st.session_state[state_key] = _new_solo_state()
 
     game = st.session_state[state_key]
     board = game["board"]
 
-    c1, c2, c3 = st.columns(3)
-    if game["mode"] == "bot":
-        c1.markdown("**🔴 You**")
-        c2.markdown("**🟡 Bot**")
-    else:
-        c1.markdown("**🔴 P1**")
-        c2.markdown("**🟡 P2**")
-
-    if c3.button("🔄 New", key=f"c4_solo_new_{player}", use_container_width=True):
-        st.session_state[state_key] = _new_solo_state(game["mode"])
+    c1, c2 = st.columns([2, 1])
+    c1.markdown("**🔴 You** vs **🟡 Bot**")
+    if c2.button("🔄 New", key=f"c4_solo_new_{player}", use_container_width=True):
+        st.session_state[state_key] = _new_solo_state()
         st.rerun()
 
-    starter_label = "🔴" if game["starter"] == RED else "🟡"
     if game["status"] == "finished":
         if game["winner"] == RED:
-            msg = "🎉 Four in a row! You won" if game["mode"] == "bot" else "🎉 🔴 P1 connected four!"
-            st.success(f"{msg} in **{game['moves']}** drops! (Starter: {starter_label})")
+            st.success(f"🎉 You won in **{game['moves']}** drops!")
         elif game["winner"] == YELLOW:
-            if game["mode"] == "bot":
-                st.error(f"Bot connected four! (Starter: {starter_label})")
-            else:
-                st.success(f"🎉 🟡 P2 connected four in **{game['moves']}** drops! (Starter: {starter_label})")
+            st.error("Bot won!")
         else:
-            st.info(f"Board full — draw game! (Starter: {starter_label})")
-    else:
-        turn_disc = "🔴" if game["turn"] == RED else "🟡"
-        if game["mode"] == "bot":
-            st.caption(f"Starter: {starter_label} · Your turn ({turn_disc}) — tap `⬇️1`–`⬇️7`.")
-        else:
-            who = "P1" if game["turn"] == RED else "P2"
-            st.caption(f"Starter: {starter_label} · **{who} ({turn_disc})** to drop.")
+            st.info("Board full — draw game!")
 
     col_pick = _render_board_and_controls(
         board=board,
@@ -369,18 +325,15 @@ def render_solo_connect4(player: str, data: dict) -> None:
     )
 
     if col_pick is not None and game["status"] == "playing":
-        active_color = game["turn"]
-        board, row = drop_disc(board, col_pick, active_color)
+        board, row = drop_disc(board, col_pick, RED)
         if row is not None:
             game["moves"] += 1
-            if check_winner(board, active_color):
+            if check_winner(board, RED):
                 game["status"] = "finished"
-                game["winner"] = active_color
+                game["winner"] = RED
             elif is_board_full(board):
                 game["status"] = "finished"
                 game["winner"] = None
-            elif game["mode"] == "pass_play":
-                game["turn"] = YELLOW if active_color == RED else RED
             else:
                 bot_col = choose_bot_col(board, YELLOW)
                 if bot_col is not None:
@@ -402,9 +355,9 @@ def render_solo_connect4(player: str, data: dict) -> None:
                 latest_data.setdefault("results", []).append(
                     {
                         "game": "connect4",
-                        "mode": "solo" if game["mode"] == "bot" else "pass_play",
+                        "mode": "solo",
                         "player": player,
-                        "opponent": "Bot" if game["mode"] == "bot" else "Local 2P",
+                        "opponent": "Bot",
                         "won": game["winner"] == RED,
                         "moves": game["moves"],
                         "date": str(date.today()),
@@ -424,12 +377,15 @@ def render_match_connect4(player: str, data: dict) -> None:
     ]
 
     r_l, r_r = st.columns([3, 1])
-    r_l.markdown("**⚔️ Active 2-Player Matches**")
+    r_l.markdown("**⚔️ Active Matches**")
     if r_r.button("🔄 Refresh", key=f"c4_match_refresh_{player}", use_container_width=True):
         st.rerun()
 
+    flash = st.session_state.pop("c4_flash", None)
+    if flash:
+        st.success(flash)
+
     if my_active:
-        # Group active matches by opponent, ordered by match id so numbers stay stable
         opp_groups: dict[str, list[dict]] = {}
         for m in sorted(my_active, key=lambda x: str(x["id"])):
             opp = m["yellow"] if m["red"] == player else m["red"]
@@ -453,10 +409,6 @@ def render_match_connect4(player: str, data: dict) -> None:
             turn_tag = "YOUR TURN" if m["turn"] == player else f"Waiting on {opp}"
             return f"{_short_name(m)} ({my_disc}) · {turn_tag}"
 
-        wanted_id = st.session_state.pop("c4_active_match_id", None)
-        if wanted_id and any(str(m["id"]) == str(wanted_id) for m in my_active):
-            st.session_state[f"c4_match_sel_{player}"] = wanted_id
-
         ordered_active = sorted(
             my_active,
             key=lambda m: (
@@ -464,12 +416,20 @@ def render_match_connect4(player: str, data: dict) -> None:
                 match_nums[str(m["id"])],
             ),
         )
+        valid_ids = [m["id"] for m in ordered_active]
+        sel_key = f"c4_match_sel_{player}"
+
+        wanted_id = st.session_state.pop("c4_active_match_id", None)
+        if wanted_id in valid_ids:
+            st.session_state[sel_key] = wanted_id
+        elif st.session_state.get(sel_key) not in valid_ids:
+            st.session_state[sel_key] = valid_ids[0]
 
         selected_id = st.selectbox(
             "Active match:",
-            [m["id"] for m in ordered_active],
+            valid_ids,
             format_func=lambda mid: _label(next(m for m in ordered_active if m["id"] == mid)),
-            key=f"c4_match_sel_{player}",
+            key=sel_key,
             label_visibility="collapsed",
         )
         match = next(m for m in ordered_active if m["id"] == selected_id)
@@ -482,18 +442,16 @@ def render_match_connect4(player: str, data: dict) -> None:
         c2.markdown(f"**🟡 {match['yellow']}** {'←' if match['turn'] == match['yellow'] else ''}")
 
         if is_my_turn:
-            st.caption(
-                f"Your turn ({'🔴' if my_color == RED else '🟡'}) — tap `⬇️1`–`⬇️7` to drop. Saves immediately."
-            )
+            st.caption(f"Your turn ({'🔴' if my_color == RED else '🟡'})")
         else:
-            st.info(f"⏳ Waiting on **{match['turn']}** to drop. Tap **🔄 Refresh** to check for their move.")
+            st.info(f"⏳ Waiting on **{match['turn']}**")
             next_waiting = next(
                 (m for m in ordered_active if m["id"] != match["id"] and m["turn"] == player),
                 None,
             )
             if next_waiting:
                 if st.button(
-                    f"➡️ Next waiting match ({_short_name(next_waiting)})",
+                    f"➡️ Next ({_short_name(next_waiting)})",
                     key=f"c4_next_wait_{player}_{match['id']}",
                     type="primary",
                     use_container_width=True,
@@ -501,7 +459,7 @@ def render_match_connect4(player: str, data: dict) -> None:
                     st.session_state["c4_active_match_id"] = next_waiting["id"]
                     st.rerun()
             else:
-                st.caption("✅ All caught up! No other Connect Four turns waiting.")
+                st.caption("✅ All caught up!")
 
         col_pick = _render_board_and_controls(
             board=board,
@@ -510,7 +468,6 @@ def render_match_connect4(player: str, data: dict) -> None:
         )
 
         if col_pick is not None and is_my_turn:
-            # Reload latest state before writing to avoid overwriting an opponent move
             latest_data = load_data()
             latest_match = next(
                 (m for m in latest_data.get("connect4_matches", []) if m["id"] == match["id"]),
@@ -525,32 +482,27 @@ def render_match_connect4(player: str, data: dict) -> None:
                 latest_match["board"] = latest_board
                 latest_match["moves"] = latest_match.get("moves", 0) + 1
                 opp_player = latest_match["yellow"] if my_color == RED else latest_match["red"]
+                match_tag = _short_name(latest_match)
 
                 if check_winner(latest_board, my_color):
                     latest_match["status"] = "finished"
                     latest_match["winner"] = player
-                    latest_data["results"].append(
-                        {
-                            "game": "connect4",
-                            "mode": "match",
-                            "player": player,
-                            "opponent": opp_player,
-                            "won": True,
-                            "moves": latest_match["moves"],
-                            "date": str(date.today()),
-                        }
-                    )
-                    latest_data["results"].append(
-                        {
-                            "game": "connect4",
-                            "mode": "match",
-                            "player": opp_player,
-                            "opponent": player,
-                            "won": False,
-                            "moves": latest_match["moves"],
-                            "date": str(date.today()),
-                        }
-                    )
+                    for p_name, o_name, won in (
+                        (player, opp_player, True),
+                        (opp_player, player, False),
+                    ):
+                        latest_data["results"].append(
+                            {
+                                "game": "connect4",
+                                "mode": "match",
+                                "player": p_name,
+                                "opponent": o_name,
+                                "won": won,
+                                "moves": latest_match["moves"],
+                                "date": str(date.today()),
+                            }
+                        )
+                    st.session_state["c4_flash"] = f"🏆 Four in a row! Won {match_tag}."
                 elif is_board_full(latest_board):
                     latest_match["status"] = "finished"
                     latest_match["winner"] = None
@@ -569,13 +521,15 @@ def render_match_connect4(player: str, data: dict) -> None:
                                 "date": str(date.today()),
                             }
                         )
+                    st.session_state["c4_flash"] = f"🤝 Draw game on {match_tag}."
                 else:
                     latest_match["turn"] = opp_player
+                    st.session_state["c4_flash"] = f"Move saved ({match_tag}) — waiting on {opp_player}."
 
                 save_data(latest_data)
                 st.rerun()
     else:
-        st.caption("No active 2-player Connect Four matches right now.")
+        st.caption("No active matches right now.")
 
     recent_done = [
         m for m in reversed(matches)
@@ -594,14 +548,14 @@ def render_match_connect4(player: str, data: dict) -> None:
                 st.markdown(f"- vs **{opp}** — {outcome} ({m.get('moves', 0)} drops · {m.get('created', '')})")
 
     st.divider()
-    st.markdown("**➕ Start New 2-Player Match**")
+    st.markdown("**➕ Start New Match**")
     other_players = sorted([p for p in data["players"] if p != player])
     if not other_players:
         st.info("Once another player joins, you can start a match here.")
     else:
         opp = st.selectbox("Play against:", other_players, key=f"c4_new_opp_{player}")
         if st.button(
-            f"Start Match vs {opp} (Random Starter)",
+            f"Start Match vs {opp}",
             key=f"c4_start_{player}",
             type="primary",
             use_container_width=True,
@@ -627,7 +581,7 @@ def render_match_connect4(player: str, data: dict) -> None:
             save_data(latest_data)
             st.session_state["c4_active_match_id"] = new_id
             who_tag = "You go first (🔴)" if first_player == player else f"{opp} goes first (🔴)"
-            st.success(f"Match started against **{opp}**! {who_tag}.")
+            st.session_state["c4_flash"] = f"Started match vs **{opp}**! {who_tag}."
             st.rerun()
 
 
