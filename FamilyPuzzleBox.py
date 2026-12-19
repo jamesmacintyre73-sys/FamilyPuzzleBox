@@ -2,6 +2,8 @@ import json
 import os
 import tempfile
 import threading
+import urllib.error
+import urllib.request
 from copy import deepcopy
 from datetime import date, timedelta
 import streamlit as st
@@ -12,6 +14,7 @@ from ConnectFour import render_connect4
 from Mahjong import render_mahjong
 
 DATA_FILE = os.environ.get("PUZZLE_DATA_FILE", "mastermind_data.json")
+GIST_FILENAME = "mastermind_data.json"
 _DATA_LOCK = threading.Lock()
 
 DEFAULT_DATA = {
@@ -54,49 +57,148 @@ def _normalize_schema(raw: object) -> dict:
     return base
 
 
-def load_data() -> dict:
-    with _DATA_LOCK:
-        if not os.path.exists(DATA_FILE):
-            return deepcopy(DEFAULT_DATA)
+def _get_gist_config() -> tuple[str | None, str | None]:
+    token = None
+    gist_id = None
+    try:
+        token = st.secrets.get("GITHUB_TOKEN")
+        gist_id = st.secrets.get("GIST_ID")
+    except Exception:
+        pass
+    token = (token or os.environ.get("GITHUB_TOKEN") or "").strip() or None
+    gist_id = (gist_id or os.environ.get("GIST_ID") or "").strip() or None
+    return token, gist_id
+
+
+def _load_from_gist(token: str, gist_id: str) -> dict:
+    url = f"https://api.github.com/gists/{gist_id}"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "PuzzleBox-Streamlit",
+        },
+        method="GET",
+    )
+    with urllib.request.urlopen(req, timeout=12) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+
+    files = payload.get("files") or {}
+    file_obj = files.get(GIST_FILENAME)
+    if not file_obj and files:
+        file_obj = next(iter(files.values()))
+    if not file_obj:
+        return deepcopy(DEFAULT_DATA)
+
+    content = file_obj.get("content") or ""
+    if not content.strip():
+        return deepcopy(DEFAULT_DATA)
+    return _normalize_schema(json.loads(content))
+
+
+def _save_to_gist(token: str, gist_id: str, clean: dict) -> None:
+    url = f"https://api.github.com/gists/{gist_id}"
+    body = json.dumps(
+        {
+            "files": {
+                GIST_FILENAME: {
+                    "content": json.dumps(clean, indent=2),
+                }
+            }
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "User-Agent": "PuzzleBox-Streamlit",
+        },
+        method="PATCH",
+    )
+    with urllib.request.urlopen(req, timeout=12) as resp:
+        resp.read()
+
+
+def _load_local_fallback() -> dict:
+    if not os.path.exists(DATA_FILE):
+        return deepcopy(DEFAULT_DATA)
+    try:
+        with open(DATA_FILE, "r", encoding="utf-8") as f:
+            return _normalize_schema(json.load(f))
+    except (json.JSONDecodeError, OSError):
+        bak = f"{DATA_FILE}.bak"
+        if os.path.exists(bak):
+            try:
+                with open(bak, "r", encoding="utf-8") as f:
+                    return _normalize_schema(json.load(f))
+            except (json.JSONDecodeError, OSError):
+                pass
+        return deepcopy(DEFAULT_DATA)
+
+
+def _save_local_fallback(clean: dict) -> None:
+    parent = os.path.dirname(os.path.abspath(DATA_FILE))
+    os.makedirs(parent, exist_ok=True)
+    if os.path.exists(DATA_FILE):
         try:
-            with open(DATA_FILE, "r", encoding="utf-8") as f:
-                return _normalize_schema(json.load(f))
-        except (json.JSONDecodeError, OSError):
-            bak = f"{DATA_FILE}.bak"
-            if os.path.exists(bak):
-                try:
-                    with open(bak, "r", encoding="utf-8") as f:
-                        return _normalize_schema(json.load(f))
-                except (json.JSONDecodeError, OSError):
-                    pass
-            return deepcopy(DEFAULT_DATA)
+            with open(DATA_FILE, "rb") as src, open(f"{DATA_FILE}.bak", "wb") as dst:
+                dst.write(src.read())
+        except OSError:
+            pass
+    fd, tmp_path = tempfile.mkstemp(prefix=".pb_", suffix=".tmp", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(clean, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, DATA_FILE)
+    except Exception:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+        raise
+
+
+def load_data() -> dict:
+    token, gist_id = _get_gist_config()
+    with _DATA_LOCK:
+        if token and gist_id:
+            try:
+                data = _load_from_gist(token, gist_id)
+                st.session_state["gist_status"] = "connected"
+                return data
+            except urllib.error.HTTPError as e:
+                st.session_state["gist_status"] = f"HTTP {e.code}"
+                return _load_local_fallback()
+            except Exception as e:
+                st.session_state["gist_status"] = type(e).__name__
+                return _load_local_fallback()
+        st.session_state["gist_status"] = "local_only"
+        return _load_local_fallback()
 
 
 def save_data(data: dict) -> None:
     clean = _normalize_schema(data)
-    parent = os.path.dirname(os.path.abspath(DATA_FILE))
-    os.makedirs(parent, exist_ok=True)
+    token, gist_id = _get_gist_config()
     with _DATA_LOCK:
-        if os.path.exists(DATA_FILE):
+        _save_local_fallback(clean)
+        if token and gist_id:
             try:
-                with open(DATA_FILE, "rb") as src, open(f"{DATA_FILE}.bak", "wb") as dst:
-                    dst.write(src.read())
-            except OSError:
-                pass
-        fd, tmp_path = tempfile.mkstemp(prefix=".pb_", suffix=".tmp", dir=parent)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(clean, f, indent=2)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp_path, DATA_FILE)
-        except Exception:
-            if os.path.exists(tmp_path):
-                try:
-                    os.remove(tmp_path)
-                except OSError:
-                    pass
-            raise
+                _save_to_gist(token, gist_id, clean)
+                st.session_state["gist_status"] = "connected"
+            except urllib.error.HTTPError as e:
+                detail = e.read().decode("utf-8", errors="replace")[:200]
+                st.session_state["gist_status"] = f"HTTP {e.code}"
+                raise RuntimeError(f"GitHub Gist save failed (HTTP {e.code}): {detail}") from e
+            except Exception as e:
+                st.session_state["gist_status"] = type(e).__name__
+                raise RuntimeError(f"GitHub Gist save failed: {e}") from e
 
 
 def clear_game_cache(player: str | None = None) -> None:
@@ -137,7 +239,6 @@ def clear_game_cache(player: str | None = None) -> None:
 
 
 def get_weekly_badges(data: dict, player: str) -> str:
-    """Return weekly champion emojis earned by `player` since most recent Monday."""
     today = date.today()
     monday = today - timedelta(days=today.weekday())
     monday_str = str(monday)
@@ -234,7 +335,11 @@ def handle_auth(data: dict) -> str | None:
                     st.error("That name already exists. Use the Existing Player tab.")
                 else:
                     latest_data["players"][new_name] = {"pin": new_pin, "created": str(date.today())}
-                    save_data(latest_data)
+                    try:
+                        save_data(latest_data)
+                    except RuntimeError as exc:
+                        st.error(str(exc))
+                        return None
                     data.clear()
                     data.update(latest_data)
                     clear_game_cache()
@@ -327,6 +432,10 @@ def main() -> None:
         st.session_state["active_game"] = None
         st.query_params.clear()
         st.rerun()
+
+    status = st.session_state.get("gist_status")
+    if status and status != "connected":
+        st.caption(f"Storage status: {status}")
 
     if active_game is None:
         render_game_list(player)
