@@ -429,24 +429,50 @@ def render_match_connect4(player: str, data: dict) -> None:
         st.rerun()
 
     if my_active:
+        # Group active matches by opponent, ordered by match id so numbers stay stable
+        opp_groups: dict[str, list[dict]] = {}
+        for m in sorted(my_active, key=lambda x: str(x["id"])):
+            opp = m["yellow"] if m["red"] == player else m["red"]
+            opp_groups.setdefault(opp, []).append(m)
+
+        match_nums: dict[str, int] = {}
+        opp_totals: dict[str, int] = {}
+        for opp, group in opp_groups.items():
+            opp_totals[opp] = len(group)
+            for idx, m in enumerate(group, start=1):
+                match_nums[str(m["id"])] = idx
+
+        def _short_name(m: dict) -> str:
+            opp = m["yellow"] if m["red"] == player else m["red"]
+            num = f" #{match_nums[str(m['id'])]}" if opp_totals[opp] > 1 else ""
+            return f"vs {opp}{num}"
+
         def _label(m: dict) -> str:
             opp = m["yellow"] if m["red"] == player else m["red"]
             my_disc = "🔴" if m["red"] == player else "🟡"
             turn_tag = "YOUR TURN" if m["turn"] == player else f"Waiting on {opp}"
-            return f"vs {opp} ({my_disc}) · {turn_tag}"
+            return f"{_short_name(m)} ({my_disc}) · {turn_tag}"
 
         wanted_id = st.session_state.pop("c4_active_match_id", None)
-        if wanted_id and any(m["id"] == wanted_id for m in my_active):
+        if wanted_id and any(str(m["id"]) == str(wanted_id) for m in my_active):
             st.session_state[f"c4_match_sel_{player}"] = wanted_id
+
+        ordered_active = sorted(
+            my_active,
+            key=lambda m: (
+                (m["yellow"] if m["red"] == player else m["red"]).lower(),
+                match_nums[str(m["id"])],
+            ),
+        )
 
         selected_id = st.selectbox(
             "Active match:",
-            [m["id"] for m in my_active],
-            format_func=lambda mid: _label(next(m for m in my_active if m["id"] == mid)),
+            [m["id"] for m in ordered_active],
+            format_func=lambda mid: _label(next(m for m in ordered_active if m["id"] == mid)),
             key=f"c4_match_sel_{player}",
             label_visibility="collapsed",
         )
-        match = next(m for m in my_active if m["id"] == selected_id)
+        match = next(m for m in ordered_active if m["id"] == selected_id)
         board = match["board"]
         my_color = RED if match["red"] == player else YELLOW
         is_my_turn = match["turn"] == player
@@ -461,6 +487,21 @@ def render_match_connect4(player: str, data: dict) -> None:
             )
         else:
             st.info(f"⏳ Waiting on **{match['turn']}** to drop. Tap **🔄 Refresh** to check for their move.")
+            next_waiting = next(
+                (m for m in ordered_active if m["id"] != match["id"] and m["turn"] == player),
+                None,
+            )
+            if next_waiting:
+                if st.button(
+                    f"➡️ Next waiting match ({_short_name(next_waiting)})",
+                    key=f"c4_next_wait_{player}_{match['id']}",
+                    type="primary",
+                    use_container_width=True,
+                ):
+                    st.session_state["c4_active_match_id"] = next_waiting["id"]
+                    st.rerun()
+            else:
+                st.caption("✅ All caught up! No other Connect Four turns waiting.")
 
         col_pick = _render_board_and_controls(
             board=board,
@@ -569,9 +610,10 @@ def render_match_connect4(player: str, data: dict) -> None:
             latest_matches = latest_data.setdefault("connect4_matches", [])
             first_player = random.choice([player, opp])
             second_player = opp if first_player == player else player
+            new_id = str(uuid.uuid4())[:8]
             latest_matches.append(
                 {
-                    "id": str(uuid.uuid4())[:8],
+                    "id": new_id,
                     "red": first_player,
                     "yellow": second_player,
                     "turn": first_player,
@@ -583,6 +625,7 @@ def render_match_connect4(player: str, data: dict) -> None:
                 }
             )
             save_data(latest_data)
+            st.session_state["c4_active_match_id"] = new_id
             who_tag = "You go first (🔴)" if first_player == player else f"{opp} goes first (🔴)"
             st.success(f"Match started against **{opp}**! {who_tag}.")
             st.rerun()
