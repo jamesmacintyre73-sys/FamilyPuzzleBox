@@ -383,7 +383,7 @@ def render_match_connect4(player: str, data: dict) -> None:
 
     flash = st.session_state.pop("c4_flash", None)
     if flash:
-        st.toast(flash.replace("**", ""))
+        st.toast(flash)
 
     if my_active:
         opp_groups: dict[str, list[dict]] = {}
@@ -529,7 +529,6 @@ def render_match_connect4(player: str, data: dict) -> None:
                     st.session_state["c4_flash"] = f"🤝 Draw game on {match_tag}."
                 else:
                     latest_match["turn"] = opp_player
-                    st.session_state["c4_flash"] = f"Move saved ({match_tag}) — waiting on {opp_player}."
 
                 save_data(latest_data)
                 st.session_state["c4_active_match_id"] = latest_match["id"]
