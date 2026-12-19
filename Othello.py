@@ -312,7 +312,7 @@ def render_match_othello(player: str, data: dict) -> None:
     matches = data.setdefault("othello_matches", [])
     my_active = [
         m for m in matches
-        if m["status"] == "playing" and player in (m["black"], m["white"])
+        if m.get("status") == "playing" and player in (m.get("black"), m.get("white"))
     ]
 
     r_l, r_r = st.columns([3, 1])
@@ -488,7 +488,7 @@ def render_match_othello(player: str, data: dict) -> None:
 
     recent_done = [
         m for m in reversed(matches)
-        if m["status"] == "finished" and player in (m["black"], m["white"])
+        if m.get("status") == "finished" and player in (m.get("black"), m.get("white"))
     ][:5]
     if recent_done:
         with st.expander("Recent Finished Matches"):
@@ -582,16 +582,23 @@ def render_othello(player: str | None = None) -> None:
 
     my_turn_count = sum(
         1 for m in data.get("othello_matches", [])
-        if m["status"] == "playing" and m["turn"] == player
+        if m.get("status") == "playing" and m.get("turn") == player
     )
     badge = f" ({my_turn_count})" if my_turn_count else ""
 
     options = ["Solo", "Match", "Ranks"]
-    current_view = st.session_state.get("oth_view", "Match" if my_turn_count > 0 else "Solo")
+    radio_key = f"oth_view_radio_{player}_{my_turn_count}"
+
+    pending = st.session_state.pop("oth_pending_view", None)
+    if pending in options:
+        st.session_state["oth_view"] = pending
+        st.session_state[radio_key] = pending
+    elif "oth_view" not in st.session_state:
+        st.session_state["oth_view"] = "Match" if my_turn_count > 0 else "Solo"
+
+    current_view = st.session_state.get("oth_view", "Solo")
     if current_view not in options:
         current_view = "Solo"
-
-    radio_key = f"oth_view_radio_{player}_{my_turn_count}"
     if radio_key not in st.session_state:
         st.session_state[radio_key] = current_view
 
