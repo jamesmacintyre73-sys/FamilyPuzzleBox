@@ -383,7 +383,7 @@ def render_match_connect4(player: str, data: dict) -> None:
 
     flash = st.session_state.pop("c4_flash", None)
     if flash:
-        st.success(flash)
+        st.toast(flash.replace("**", ""))
 
     if my_active:
         opp_groups: dict[str, list[dict]] = {}
@@ -587,7 +587,7 @@ def render_match_connect4(player: str, data: dict) -> None:
             save_data(latest_data)
             st.session_state["c4_active_match_id"] = new_id
             who_tag = "You go first (🔴)" if first_player == player else f"{opp} goes first (🔴)"
-            st.session_state["c4_flash"] = f"Started match vs **{opp}**! {who_tag}."
+            st.session_state["c4_flash"] = f"Started match vs {opp}! {who_tag}."
             st.rerun()
 
 
