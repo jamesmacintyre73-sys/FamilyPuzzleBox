@@ -1,5 +1,8 @@
 import json
 import os
+import tempfile
+import threading
+from copy import deepcopy
 from datetime import date, timedelta
 import streamlit as st
 from Mastermind import render_mastermind
@@ -8,7 +11,17 @@ from Othello import render_othello
 from ConnectFour import render_connect4
 from Mahjong import render_mahjong
 
-DATA_FILE = "mastermind_data.json"
+DATA_FILE = os.environ.get("PUZZLE_DATA_FILE", "mastermind_data.json")
+_DATA_LOCK = threading.Lock()
+
+DEFAULT_DATA = {
+    "players": {},
+    "challenges": [],
+    "othello_matches": [],
+    "connect4_matches": [],
+    "mahjong_challenges": [],
+    "results": [],
+}
 
 PUZZLES = [
     {"id": "mastermind", "title": "🧠 Mastermind", "subtitle": "Code & pegs", "ready": True},
@@ -27,32 +40,63 @@ GAME_BADGES = {
 }
 
 
+def _normalize_schema(raw: object) -> dict:
+    base = deepcopy(DEFAULT_DATA)
+    if not isinstance(raw, dict):
+        return base
+    for key, default_val in base.items():
+        val = raw.get(key, default_val)
+        if isinstance(default_val, dict) and not isinstance(val, dict):
+            val = deepcopy(default_val)
+        elif isinstance(default_val, list) and not isinstance(val, list):
+            val = deepcopy(default_val)
+        base[key] = val
+    return base
+
+
 def load_data() -> dict:
-    default = {
-        "players": {},
-        "challenges": [],
-        "othello_matches": [],
-        "connect4_matches": [],
-        "mahjong_challenges": [],
-        "results": [],
-    }
-    if not os.path.exists(DATA_FILE):
-        return default
-    try:
-        with open(DATA_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if not isinstance(data, dict):
-            return default
-        for key, val in default.items():
-            data.setdefault(key, json.loads(json.dumps(val)))
-        return data
-    except (json.JSONDecodeError, OSError):
-        return default
+    with _DATA_LOCK:
+        if not os.path.exists(DATA_FILE):
+            return deepcopy(DEFAULT_DATA)
+        try:
+            with open(DATA_FILE, "r", encoding="utf-8") as f:
+                return _normalize_schema(json.load(f))
+        except (json.JSONDecodeError, OSError):
+            bak = f"{DATA_FILE}.bak"
+            if os.path.exists(bak):
+                try:
+                    with open(bak, "r", encoding="utf-8") as f:
+                        return _normalize_schema(json.load(f))
+                except (json.JSONDecodeError, OSError):
+                    pass
+            return deepcopy(DEFAULT_DATA)
 
 
 def save_data(data: dict) -> None:
-    with open(DATA_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
+    clean = _normalize_schema(data)
+    parent = os.path.dirname(os.path.abspath(DATA_FILE))
+    os.makedirs(parent, exist_ok=True)
+    with _DATA_LOCK:
+        if os.path.exists(DATA_FILE):
+            try:
+                with open(DATA_FILE, "rb") as src, open(f"{DATA_FILE}.bak", "wb") as dst:
+                    dst.write(src.read())
+            except OSError:
+                pass
+        fd, tmp_path = tempfile.mkstemp(prefix=".pb_", suffix=".tmp", dir=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(clean, f, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, DATA_FILE)
+        except Exception:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+            raise
 
 
 def clear_game_cache(player: str | None = None) -> None:
@@ -126,6 +170,7 @@ def handle_auth(data: dict) -> str | None:
     qp = st.query_params
     url_player = qp.get("player", "").strip()
     url_pin = qp.get("pin", "").strip()
+    url_game = qp.get("game", "").strip()
 
     if "current_player" in st.session_state:
         player = st.session_state["current_player"]
@@ -139,6 +184,8 @@ def handle_auth(data: dict) -> str | None:
         )
         if matched_name and data["players"][matched_name]["pin"] == url_pin:
             st.session_state["current_player"] = matched_name
+            if url_game in {p["id"] for p in PUZZLES}:
+                st.session_state["active_game"] = url_game
             st.query_params["player"] = matched_name
             st.query_params["pin"] = url_pin
             return matched_name
@@ -182,13 +229,19 @@ def handle_auth(data: dict) -> str | None:
             elif any(n.lower() == new_name.lower() for n in data["players"]):
                 st.error("That name already exists. Use the Existing Player tab.")
             else:
-                data["players"][new_name] = {"pin": new_pin, "created": str(date.today())}
-                save_data(data)
-                clear_game_cache()
-                st.session_state["current_player"] = new_name
-                st.query_params["player"] = new_name
-                st.query_params["pin"] = new_pin
-                st.rerun()
+                latest_data = load_data()
+                if any(n.lower() == new_name.lower() for n in latest_data["players"]):
+                    st.error("That name already exists. Use the Existing Player tab.")
+                else:
+                    latest_data["players"][new_name] = {"pin": new_pin, "created": str(date.today())}
+                    save_data(latest_data)
+                    data.clear()
+                    data.update(latest_data)
+                    clear_game_cache()
+                    st.session_state["current_player"] = new_name
+                    st.query_params["player"] = new_name
+                    st.query_params["pin"] = new_pin
+                    st.rerun()
 
     return None
 
@@ -208,6 +261,7 @@ def render_game_list(player: str) -> None:
                 ):
                     clear_game_cache(player)
                     st.session_state["active_game"] = item["id"]
+                    st.query_params["game"] = item["id"]
                     st.rerun()
             else:
                 col.button(
@@ -266,7 +320,7 @@ def main() -> None:
     badge_suffix = f" {badges}" if badges else ""
 
     h_left, h_right = st.columns(2)
-    h_left.markdown(f"**🧩 {player}**{badge_suffix}")
+    h_left.markdown(f"**Puzzle Box** · 🧩 {player}{badge_suffix}")
     if h_right.button("Switch", key="hub_switch_player_btn", use_container_width=True):
         clear_game_cache()
         st.session_state.pop("current_player", None)
@@ -289,6 +343,8 @@ def main() -> None:
     if nav_left.button("← Games", key="back_to_games_btn", use_container_width=True):
         clear_game_cache(player)
         st.session_state["active_game"] = None
+        if "game" in st.query_params:
+            del st.query_params["game"]
         st.rerun()
     nav_right.markdown(game_labels.get(active_game, ""))
 
