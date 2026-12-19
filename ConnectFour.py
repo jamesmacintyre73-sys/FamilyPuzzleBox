@@ -435,6 +435,10 @@ def render_match_connect4(player: str, data: dict) -> None:
             turn_tag = "YOUR TURN" if m["turn"] == player else f"Waiting on {opp}"
             return f"vs {opp} ({my_disc}) · {turn_tag}"
 
+        wanted_id = st.session_state.pop("c4_active_match_id", None)
+        if wanted_id and any(m["id"] == wanted_id for m in my_active):
+            st.session_state[f"c4_match_sel_{player}"] = wanted_id
+
         selected_id = st.selectbox(
             "Active match:",
             [m["id"] for m in my_active],
@@ -628,17 +632,36 @@ def render_connect4(player: str | None = None) -> None:
     )
     badge = f" ({my_turn_count})" if my_turn_count else ""
 
-    tab_solo, tab_match, tab_lb = st.tabs(
-        ["🎯 Solo", f"⚔️ Match{badge}", "🏆 Ranks"]
+    if "c4_view" not in st.session_state:
+        st.session_state["c4_view"] = "Match" if my_turn_count > 0 else "Solo"
+
+    options = ["Solo", "Match", "Ranks"]
+    current_view = st.session_state["c4_view"]
+    if current_view not in options:
+        current_view = "Solo"
+
+    labels = {
+        "Solo": "🎯 Solo",
+        "Match": f"⚔️ Match{badge}",
+        "Ranks": "🏆 Ranks",
+    }
+
+    selected = st.radio(
+        "Connect Four View",
+        options=options,
+        index=options.index(current_view),
+        format_func=lambda k: labels[k],
+        horizontal=True,
+        label_visibility="collapsed",
+        key=f"c4_view_radio_{player}",
     )
+    st.session_state["c4_view"] = selected
 
-    with tab_solo:
+    if selected == "Solo":
         render_solo_connect4(player, data)
-
-    with tab_match:
+    elif selected == "Match":
         render_match_connect4(player, data)
-
-    with tab_lb:
+    else:
         render_connect4_leaderboard(player, data)
 
 
