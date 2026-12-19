@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 import streamlit as st
 
 DEFAULT_GIST_ID = "82da18c49c639ff8886f7e2d674eef27"
-GIST_FILENAME = "puzzle_box_data.json"
+PREFERRED_GIST_FILENAMES = ("puzzle_box_data.json", "family_puzzle_box.json", "data.json")
 
 ROWS, COLS = 6, 7
 
@@ -43,6 +43,19 @@ def _get_gist_config() -> tuple[str, str]:
     except Exception:
         pass
     return token, gist_id
+
+
+def _pick_gist_file(files: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
+    if not isinstance(files, dict) or not files:
+        return PREFERRED_GIST_FILENAMES[0], None
+    for name in PREFERRED_GIST_FILENAMES:
+        if name in files and isinstance(files[name], dict):
+            return name, files[name]
+    for name, meta in files.items():
+        if isinstance(meta, dict) and str(name).lower().endswith(".json"):
+            return name, meta
+    first_name, first_meta = next(iter(files.items()))
+    return first_name, first_meta if isinstance(first_meta, dict) else None
 
 
 def assign_player_dot(players: dict[str, Any]) -> int:
@@ -119,7 +132,7 @@ def migrate_data(data: dict[str, Any]) -> dict[str, Any]:
             profile = val if isinstance(val, dict) else {}
             new_players[pid] = {
                 "display_name": display_name,
-                "pin": str(profile.get("pin", "0000")),
+                "pin": str(profile.get("pin", "")).strip(),
                 "color_idx": (
                     profile.get("color_idx")
                     if isinstance(profile.get("color_idx"), int)
@@ -167,14 +180,16 @@ def load_data() -> dict[str, Any]:
         raise RuntimeError(f"Failed to load Gist data: {exc}") from exc
 
     files = payload.get("files") or {}
-    target = files.get(GIST_FILENAME) or next(iter(files.values()), None)
+    filename, target = _pick_gist_file(files)
+    st.session_state["gist_filename"] = filename
+
     if not target or not target.get("content"):
         return {"players": {}, "matches": [], "results": []}
 
     try:
         parsed = json.loads(target["content"])
-    except json.JSONDecodeError:
-        return {"players": {}, "matches": [], "results": []}
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"Invalid JSON in Gist file '{filename}': {exc}") from exc
 
     if not isinstance(parsed, dict):
         return {"players": {}, "matches": [], "results": []}
@@ -186,9 +201,10 @@ def save_data(data: dict[str, Any]) -> None:
     if not token:
         raise RuntimeError("Missing GITHUB_TOKEN in Streamlit Secrets.")
 
+    filename = str(st.session_state.get("gist_filename") or PREFERRED_GIST_FILENAMES[0])
     migrated = migrate_data(data)
     body = json.dumps(
-        {"files": {GIST_FILENAME: {"content": json.dumps(migrated, indent=2, sort_keys=True)}}}
+        {"files": {filename: {"content": json.dumps(migrated, indent=2, sort_keys=True)}}}
     ).encode("utf-8")
     req = Request(
         f"https://api.github.com/gists/{gist_id}",
@@ -211,6 +227,21 @@ def save_data(data: dict[str, Any]) -> None:
 def clear_game_cache() -> None:
     for key in ("active_game", "active_match_id", "auth_error"):
         st.session_state.pop(key, None)
+
+
+def _set_query_params(pid: str, pin: str) -> None:
+    try:
+        st.query_params["pid"] = pid
+        st.query_params["pin"] = pin
+    except Exception:
+        pass
+
+
+def _clear_query_params() -> None:
+    try:
+        st.query_params.clear()
+    except Exception:
+        pass
 
 
 def player_name(players: dict[str, Any], pid: str) -> str:
@@ -236,12 +267,14 @@ def player_dot_html(players: dict[str, Any], pid: str, show_tag: bool = False) -
 
 def _find_players_by_name_and_pin(players: dict[str, Any], name: str, pin: str) -> list[tuple[str, dict[str, Any]]]:
     target = name.strip().lower()
+    pin_clean = pin.strip()
     out: list[tuple[str, dict[str, Any]]] = []
     for pid, profile in players.items():
         if not isinstance(profile, dict):
             continue
         disp = str(profile.get("display_name") or pid).strip().lower()
-        if disp == target and str(profile.get("pin", "")).strip() == pin:
+        stored_pin = str(profile.get("pin", "")).strip()
+        if disp == target and stored_pin == pin_clean:
             out.append((pid, profile))
     return out
 
@@ -259,7 +292,7 @@ def _persist(data: dict[str, Any], latest_data: dict[str, Any]) -> bool:
 
 def handle_auth(data: dict[str, Any]) -> str | None:
     qp = st.query_params
-    url_pid = str(qp.get("pid", "") or "").strip()
+    url_pid = str(qp.get("pid", "") or qp.get("player", "") or "").strip()
     url_pin = str(qp.get("pin", "") or "").strip()
     url_game = str(qp.get("game", "") or "").strip()
     players = data.setdefault("players", {})
@@ -270,12 +303,17 @@ def handle_auth(data: dict[str, Any]) -> str | None:
         return current_pid
 
     if not logged_out and url_pid and url_pin:
-        profile = players.get(url_pid)
-        if isinstance(profile, dict) and str(profile.get("pin", "")).strip() == url_pin:
+        if url_pid in players and str(players[url_pid].get("pin", "")).strip() == url_pin:
             st.session_state["current_pid"] = url_pid
             if url_game in {p["id"] for p in PUZZLES}:
                 st.session_state["active_game"] = url_game
             return url_pid
+        legacy_matches = _find_players_by_name_and_pin(players, url_pid, url_pin)
+        if len(legacy_matches) == 1:
+            pid = legacy_matches[0][0]
+            st.session_state["current_pid"] = pid
+            _set_query_params(pid, url_pin)
+            return pid
 
     st.subheader("🔐 Family Puzzle Box")
     st.caption("Sign in once, then tap **Add to Home Screen** on your phone to stay logged in automatically.")
@@ -298,8 +336,7 @@ def handle_auth(data: dict[str, Any]) -> str | None:
                     clear_game_cache()
                     st.session_state.pop("logged_out", None)
                     st.session_state["current_pid"] = pid
-                    st.query_params["pid"] = pid
-                    st.query_params["pin"] = pin_input
+                    _set_query_params(pid, pin_input)
                     st.rerun()
                 elif len(matches) > 1:
                     st.session_state["pending_matches"] = [pid for pid, _ in matches]
@@ -325,8 +362,7 @@ def handle_auth(data: dict[str, Any]) -> str | None:
                         st.session_state.pop("logged_out", None)
                         clear_game_cache()
                         st.session_state["current_pid"] = pid
-                        st.query_params["pid"] = pid
-                        st.query_params["pin"] = pin_val
+                        _set_query_params(pid, pin_val)
                         st.rerun()
 
     with tab_new:
@@ -367,8 +403,7 @@ def handle_auth(data: dict[str, Any]) -> str | None:
                     clear_game_cache()
                     st.session_state.pop("logged_out", None)
                     st.session_state["current_pid"] = pid
-                    st.query_params["pid"] = pid
-                    st.query_params["pin"] = new_pin
+                    _set_query_params(pid, new_pin)
                     st.rerun()
 
     return None
@@ -475,10 +510,7 @@ def main() -> None:
             clear_game_cache()
             st.session_state.pop("current_pid", None)
             st.session_state["logged_out"] = True
-            try:
-                st.query_params.clear()
-            except Exception:
-                pass
+            _clear_query_params()
             st.rerun()
 
     st.divider()
