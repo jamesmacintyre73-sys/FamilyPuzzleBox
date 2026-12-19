@@ -5,7 +5,36 @@ import uuid
 from datetime import date
 import streamlit as st
 
-DATA_FILE = "mastermind_data.json"
+try:
+    from storage import load_data, save_data
+except ImportError:
+    DATA_FILE = "mastermind_data.json"
+
+    def load_data() -> dict:
+        default = {
+            "players": {},
+            "challenges": [],
+            "othello_matches": [],
+            "connect4_matches": [],
+            "mahjong_challenges": [],
+            "results": [],
+        }
+        if not os.path.exists(DATA_FILE):
+            return default
+        try:
+            with open(DATA_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                return default
+            for key, val in default.items():
+                data.setdefault(key, json.loads(json.dumps(val)))
+            return data
+        except (json.JSONDecodeError, OSError):
+            return default
+
+    def save_data(data: dict) -> None:
+        with open(DATA_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
 
 COLORS = {
     "Red": "🔴",
@@ -19,24 +48,22 @@ COLOR_NAMES = list(COLORS.keys())
 CODE_LENGTH = 4
 MAX_GUESSES = 10
 
-
-def load_data() -> dict:
-    if not os.path.exists(DATA_FILE):
-        return {"players": {}, "challenges": [], "results": []}
-    try:
-        with open(DATA_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        data.setdefault("players", {})
-        data.setdefault("challenges", [])
-        data.setdefault("results", [])
-        return data
-    except (json.JSONDecodeError, OSError):
-        return {"players": {}, "challenges": [], "results": []}
+MODE_RACE = "race"
+MODE_CODE_MAKER = "code_maker"
 
 
-def save_data(data: dict) -> None:
-    with open(DATA_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
+def _mode_badge(challenge_type: str) -> str:
+    if challenge_type == MODE_CODE_MAKER:
+        return "🕵️ Code Maker"
+    return "🏁 Race"
+
+
+def _mode_description(challenge_type: str, creator: str, is_creator: bool) -> str:
+    if challenge_type == MODE_CODE_MAKER:
+        if is_creator:
+            return f"🕵️ **Code Maker Mode** — You picked a custom 4-color code for **{creator}**'s opponent to crack."
+        return f"🕵️ **Code Maker Mode** — **{creator}** set a custom 4-color code for you to crack."
+    return "🏁 **Race Mode** — Both players crack the same random code. Fewest guesses wins."
 
 
 def evaluate_guess(secret: list[str], guess: list[str]) -> tuple[int, int]:
@@ -127,8 +154,12 @@ def handle_auth(data: dict) -> str | None:
             elif any(n.lower() == new_name.lower() for n in data["players"]):
                 st.error("That name already exists. Use the Existing Player tab.")
             else:
-                data["players"][new_name] = {"pin": new_pin, "created": str(date.today())}
-                save_data(data)
+                latest_data = load_data()
+                latest_data.setdefault("players", {})[new_name] = {
+                    "pin": new_pin,
+                    "created": str(date.today()),
+                }
+                save_data(latest_data)
                 st.session_state["current_player"] = new_name
                 st.query_params["player"] = new_name
                 st.query_params["pin"] = new_pin
@@ -237,7 +268,8 @@ def render_solo_mode(player: str, data: dict) -> None:
                 game["status"] = "lost"
 
             if game["status"] in ("won", "lost") and not game["saved"]:
-                data["results"].append(
+                latest_data = load_data()
+                latest_data.setdefault("results", []).append(
                     {
                         "game": "mastermind",
                         "mode": "solo",
@@ -249,7 +281,7 @@ def render_solo_mode(player: str, data: dict) -> None:
                         "date": str(date.today()),
                     }
                 )
-                save_data(data)
+                save_data(latest_data)
                 game["saved"] = True
             st.rerun()
 
@@ -257,17 +289,24 @@ def render_solo_mode(player: str, data: dict) -> None:
 
 
 def render_match_mode(player: str, data: dict) -> None:
-    st.markdown("**⚔️ 2-Player Challenges**")
+    top_l, top_r = st.columns([3, 1])
+    top_l.markdown("**⚔️ 2-Player Challenges**")
+    if top_r.button("🔄 Refresh", key=f"mm_refresh_{player}", use_container_width=True):
+        st.rerun()
 
+    challenges = data.setdefault("challenges", [])
     incoming = [
-        c for c in data["challenges"]
+        c for c in challenges
         if c["target"] == player and c["status"] == "playing"
     ]
 
     if incoming:
         st.markdown("**📬 Waiting for You**")
         challenge_labels = {
-            c["id"]: f"From {c['creator']} ({len(c['guesses'])}/{MAX_GUESSES})"
+            c["id"]: (
+                f"From {c['creator']} · {_mode_badge(c.get('challenge_type', MODE_RACE))} "
+                f"({len(c['guesses'])}/{MAX_GUESSES})"
+            )
             for c in incoming
         }
         selected_id = st.selectbox(
@@ -275,31 +314,43 @@ def render_match_mode(player: str, data: dict) -> None:
             list(challenge_labels.keys()),
             format_func=lambda cid: challenge_labels[cid],
         )
-        active = next(c for c in data["challenges"] if c["id"] == selected_id)
+        active = next(c for c in challenges if c["id"] == selected_id)
+        ctype = active.get("challenge_type", MODE_RACE)
 
-        st.caption(f"Code by **{active['creator']}** · Saves after each guess")
+        st.info(_mode_description(ctype, active["creator"], is_creator=False))
+        st.caption(f"Mode: **{_mode_badge(ctype)}** · Code by **{active['creator']}** · Saves after each guess")
 
         if active["status"] == "playing":
             guess = render_tap_picker(f"match_draft_{active['id']}", "Submit Guess")
             if guess is not None:
-                active["guesses"].append(guess)
-                black, _ = evaluate_guess(active["secret"], guess)
-                guesses_used = len(active["guesses"])
+                latest_data = load_data()
+                latest_active = next(
+                    (c for c in latest_data.get("challenges", []) if c["id"] == active["id"]),
+                    None,
+                )
+                if latest_active is None or latest_active["status"] != "playing":
+                    st.warning("Challenge state updated — refreshing!")
+                    st.rerun()
+
+                latest_active["guesses"].append(guess)
+                black, _ = evaluate_guess(latest_active["secret"], guess)
+                guesses_used = len(latest_active["guesses"])
 
                 if black == CODE_LENGTH:
-                    active["status"] = "won"
+                    latest_active["status"] = "won"
                 elif guesses_used >= MAX_GUESSES:
-                    active["status"] = "lost"
+                    latest_active["status"] = "lost"
 
-                if active["status"] in ("won", "lost"):
-                    breaker_won = active["status"] == "won"
+                if latest_active["status"] in ("won", "lost"):
+                    breaker_won = latest_active["status"] == "won"
                     codemaker_pts = guesses_used if breaker_won else (MAX_GUESSES + 1)
-                    data["results"].append(
+                    latest_data.setdefault("results", []).append(
                         {
                             "game": "mastermind",
                             "mode": "match",
+                            "challenge_type": latest_active.get("challenge_type", MODE_RACE),
                             "player": player,
-                            "opponent": active["creator"],
+                            "opponent": latest_active["creator"],
                             "role": "codebreaker",
                             "won": breaker_won,
                             "guesses": guesses_used,
@@ -307,11 +358,12 @@ def render_match_mode(player: str, data: dict) -> None:
                             "date": str(date.today()),
                         }
                     )
-                    data["results"].append(
+                    latest_data.setdefault("results", []).append(
                         {
                             "game": "mastermind",
                             "mode": "match",
-                            "player": active["creator"],
+                            "challenge_type": latest_active.get("challenge_type", MODE_RACE),
+                            "player": latest_active["creator"],
                             "opponent": player,
                             "role": "codemaker",
                             "won": not breaker_won,
@@ -321,7 +373,7 @@ def render_match_mode(player: str, data: dict) -> None:
                         }
                     )
 
-                save_data(data)
+                save_data(latest_data)
                 st.rerun()
 
         render_history(active["guesses"], active["secret"], active["status"])
@@ -330,37 +382,97 @@ def render_match_mode(player: str, data: dict) -> None:
 
     st.divider()
 
-    st.markdown("**🎯 Send a Secret Code**")
+    st.markdown("**🎯 Send a Challenge**")
     other_players = sorted([p for p in data["players"] if p != player])
     if not other_players:
-        st.info("Once another family member joins, you can send them secret codes here.")
+        st.info("Once another player joins, you can send them challenges here.")
     else:
         target = st.selectbox("Challenge who?", other_players)
-        secret_pick = render_tap_picker("create_challenge_draft", f"Send Code to {target}")
-        if secret_pick is not None:
-            data["challenges"].append(
-                {
-                    "id": str(uuid.uuid4())[:8],
-                    "creator": player,
-                    "target": target,
-                    "secret": secret_pick,
-                    "guesses": [],
-                    "status": "playing",
-                    "created": str(date.today()),
-                }
+        challenge_type = st.radio(
+            "Challenge Mode",
+            options=[MODE_RACE, MODE_CODE_MAKER],
+            format_func=lambda m: (
+                "🏁 Race (Shared Random Code)" if m == MODE_RACE else "🕵️ Code Maker (Set Your Own Code)"
+            ),
+            horizontal=True,
+            key=f"mm_mode_radio_{player}",
+        )
+
+        if challenge_type == MODE_RACE:
+            st.caption("🏁 **Race Mode:** Both players crack the same random code. Fewest guesses wins.")
+            if st.button(
+                f"Send Race Challenge to {target}",
+                key=f"mm_send_race_{player}",
+                type="primary",
+                use_container_width=True,
+            ):
+                secret_code = [random.choice(COLOR_NAMES) for _ in range(CODE_LENGTH)]
+                latest_data = load_data()
+                latest_data.setdefault("challenges", []).append(
+                    {
+                        "id": str(uuid.uuid4())[:8],
+                        "creator": player,
+                        "target": target,
+                        "challenge_type": MODE_RACE,
+                        "mode_label": _mode_badge(MODE_RACE),
+                        "secret": secret_code,
+                        "guesses": [],
+                        "status": "playing",
+                        "created": str(date.today()),
+                    }
+                )
+                save_data(latest_data)
+                st.success(f"Sent **🏁 Race** challenge to **{target}**!")
+                st.rerun()
+        else:
+            st.caption("🕵️ **Code Maker Mode:** Tap 4 colors to hide for your opponent. Hidden until they finish.")
+            secret_pick = render_tap_picker(
+                "create_challenge_draft",
+                f"Send Secret Code to {target}",
             )
-            save_data(data)
-            st.success(f"Sent secret code to **{target}**!")
-            st.rerun()
+            if secret_pick is not None:
+                latest_data = load_data()
+                latest_data.setdefault("challenges", []).append(
+                    {
+                        "id": str(uuid.uuid4())[:8],
+                        "creator": player,
+                        "target": target,
+                        "challenge_type": MODE_CODE_MAKER,
+                        "mode_label": _mode_badge(MODE_CODE_MAKER),
+                        "secret": secret_pick,
+                        "guesses": [],
+                        "status": "playing",
+                        "created": str(date.today()),
+                    }
+                )
+                save_data(latest_data)
+                st.success(f"Sent **🕵️ Code Maker** challenge to **{target}**!")
+                st.rerun()
 
     outgoing = [
-        c for c in data["challenges"]
+        c for c in challenges
         if c["creator"] == player and c["status"] == "playing"
     ]
     if outgoing:
         st.markdown("**⏳ Waiting on Others**")
         for c in outgoing:
-            st.caption(f"• **{c['target']}** — {len(c['guesses'])}/{MAX_GUESSES} used")
+            badge = _mode_badge(c.get("challenge_type", MODE_RACE))
+            st.caption(f"• **{c['target']}** · {badge} — {len(c['guesses'])}/{MAX_GUESSES} used")
+
+    recent_done = [
+        c for c in reversed(challenges)
+        if c["status"] in ("won", "lost") and player in (c["creator"], c["target"])
+    ][:5]
+    if recent_done:
+        with st.expander("Recent Finished Challenges"):
+            for c in recent_done:
+                badge = _mode_badge(c.get("challenge_type", MODE_RACE))
+                if c["target"] == player:
+                    outcome = "🏆 Cracked" if c["status"] == "won" else "❌ Failed"
+                    st.markdown(f"- {badge} from **{c['creator']}** — {outcome} ({len(c['guesses'])}/{MAX_GUESSES})")
+                else:
+                    outcome = f"Opponent cracked in {len(c['guesses'])}" if c["status"] == "won" else "Opponent failed"
+                    st.markdown(f"- {badge} to **{c['target']}** — {outcome}")
 
 
 def render_mastermind_leaderboard(player: str, data: dict) -> None:
@@ -412,7 +524,7 @@ def render_mastermind_leaderboard(player: str, data: dict) -> None:
     with tab_match:
         match_rows = [r for r in mm_results if r.get("mode") == "match"]
         if not match_rows:
-            st.caption("No 2-player family matches completed yet.")
+            st.caption("No 2-player matches completed yet.")
         else:
             m_stats = {}
             for r in match_rows:
@@ -508,7 +620,7 @@ def render_mastermind(player: str | None = None) -> None:
         standalone_login = True
 
     incoming_count = sum(
-        1 for c in data["challenges"]
+        1 for c in data.get("challenges", [])
         if c["target"] == player and c["status"] == "playing"
     )
     badge = f" ({incoming_count})" if incoming_count else ""
@@ -536,5 +648,5 @@ def render_mastermind(player: str | None = None) -> None:
 
 
 if __name__ == "__main__":
-    st.set_page_config(page_title="Mastermind | Family Puzzle Box", page_icon="🧠", layout="centered")
+    st.set_page_config(page_title="Mastermind | Puzzle Box", page_icon="🧠", layout="centered")
     render_mastermind()
