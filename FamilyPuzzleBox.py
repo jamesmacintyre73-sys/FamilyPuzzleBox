@@ -130,6 +130,28 @@ def get_weekly_badges(data: dict, player: str) -> str:
     return " ".join(earned)
 
 
+def _is_player_turn(match: dict, player: str) -> bool:
+    status = str(match.get("status", "active")).lower()
+    if status in ("finished", "completed", "done", "closed"):
+        return False
+    turn = match.get("turn") or match.get("current_turn")
+    return turn == player
+
+
+def get_waiting_matches(data: dict, player: str) -> dict[str, list[dict]]:
+    waiting: dict[str, list[dict]] = {"connect4": [], "othello": []}
+
+    for m in data.get("connect4_matches", []):
+        if isinstance(m, dict) and _is_player_turn(m, player):
+            waiting["connect4"].append(m)
+
+    for m in data.get("othello_matches", []):
+        if isinstance(m, dict) and _is_player_turn(m, player):
+            waiting["othello"].append(m)
+
+    return waiting
+
+
 def handle_auth(data: dict) -> str | None:
     qp = st.query_params
     url_player = qp.get("player", "").strip()
@@ -215,26 +237,72 @@ def handle_auth(data: dict) -> str | None:
     return None
 
 
-def render_game_list(player: str) -> None:
+def _opponent_label(match: dict, player: str) -> str:
+    p1 = match.get("player1") or match.get("p1") or match.get("white") or match.get("red")
+    p2 = match.get("player2") or match.get("p2") or match.get("black") or match.get("yellow")
+    if p1 == player and p2:
+        return p2
+    if p2 == player and p1:
+        return p1
+    for key in ("opponent", "challenger"):
+        if match.get(key) and match.get(key) != player:
+            return match[key]
+    return "Opponent"
+
+
+def render_game_list(data: dict, player: str) -> None:
+    waiting = get_waiting_matches(data, player)
+    total_waiting = sum(len(v) for v in waiting.values())
+
+    if total_waiting > 0:
+        st.markdown(f"**⏳ Your Turn ({total_waiting})**")
+        for game_id, label_prefix, view_key in (
+            ("connect4", "🔴 Connect Four", "c4_view"),
+            ("othello", "⚫ Othello", "oth_view"),
+        ):
+            for idx, match in enumerate(waiting.get(game_id, [])):
+                opp = _opponent_label(match, player)
+                match_id = match.get("id") or match.get("match_id") or idx
+                col_txt, col_btn = st.columns([3, 1])
+                col_txt.write(f"{label_prefix} vs **{opp}**")
+                if col_btn.button(
+                    "Play",
+                    key=f"hub_play_{game_id}_{match_id}_{idx}",
+                    use_container_width=True,
+                ):
+                    clear_game_cache(player)
+                    st.session_state["active_game"] = game_id
+                    st.session_state[view_key] = "Match"
+                    st.query_params["game"] = game_id
+                    st.rerun()
+
     st.markdown("**🎮 Game List**")
     st.caption("Pick a puzzle to play")
 
     for i in range(0, len(PUZZLES), 2):
         left_col, right_col = st.columns(2)
         for col, item in zip((left_col, right_col), PUZZLES[i : i + 2]):
+            wait_count = len(waiting.get(item["id"], []))
+            subtitle = f"⏳ {wait_count} waiting" if wait_count > 0 else item["subtitle"]
+            button_label = f"{item['title']}\n{subtitle}"
+
             if item["ready"]:
                 if col.button(
-                    f"{item['title']}\n{item['subtitle']}",
+                    button_label,
                     key=f"open_{item['id']}",
                     use_container_width=True,
                 ):
                     clear_game_cache(player)
                     st.session_state["active_game"] = item["id"]
+                    if item["id"] == "connect4":
+                        st.session_state["c4_view"] = "Match" if wait_count > 0 else "Solo"
+                    elif item["id"] == "othello":
+                        st.session_state["oth_view"] = "Match" if wait_count > 0 else "Solo"
                     st.query_params["game"] = item["id"]
                     st.rerun()
             else:
                 col.button(
-                    f"{item['title']}\n{item['subtitle']}",
+                    button_label,
                     key=f"locked_{item['id']}",
                     use_container_width=True,
                     disabled=True,
@@ -295,7 +363,7 @@ def main() -> None:
         st.caption(f"Storage status: {status}")
 
     if active_game is None:
-        render_game_list(player)
+        render_game_list(data, player)
         return
 
     game_labels = {
