@@ -25,9 +25,16 @@ PLAYER_DOTS: list[tuple[str, str]] = [
 
 
 def _get_gist_config() -> tuple[str, str]:
-    secrets = st.secrets if hasattr(st, "secrets") else {}
-    token = str(secrets.get("GITHUB_TOKEN", "")).strip()
-    gist_id = str(secrets.get("GIST_ID", DEFAULT_GIST_ID)).strip() or DEFAULT_GIST_ID
+    token = ""
+    gist_id = DEFAULT_GIST_ID
+    try:
+        secrets = st.secrets
+        token = str(secrets.get("GITHUB_TOKEN", "") or "").strip()
+        raw_gist_id = str(secrets.get("GIST_ID", DEFAULT_GIST_ID) or "").strip()
+        if raw_gist_id:
+            gist_id = raw_gist_id
+    except Exception:
+        pass
     return token, gist_id
 
 
@@ -76,14 +83,21 @@ def migrate_players_schema(data: dict[str, Any]) -> tuple[dict[str, Any], bool]:
             migrated = {
                 "display_name": display_name,
                 "pin": str(profile.get("pin", "0000")),
-                "color_idx": profile.get("color_idx") if isinstance(profile.get("color_idx"), int) else assign_player_dot(new_players),
+                "color_idx": (
+                    profile.get("color_idx")
+                    if isinstance(profile.get("color_idx"), int)
+                    else assign_player_dot(new_players)
+                ),
                 "created": str(profile.get("created") or date.today()),
-                "stats": profile.get("stats") if isinstance(profile.get("stats"), dict) else {"plays": 0, "wins": 0},
+                "stats": (
+                    profile.get("stats")
+                    if isinstance(profile.get("stats"), dict)
+                    else {"plays": 0, "wins": 0}
+                ),
             }
             new_players[pid] = migrated
             name_to_pid[display_name.lower()] = pid
 
-    # Remap legacy name references in matches/results if present
     matches = data.get("matches")
     if isinstance(matches, list):
         for m in matches:
@@ -98,8 +112,12 @@ def migrate_players_schema(data: dict[str, Any]) -> tuple[dict[str, Any], bool]:
                         changed = True
 
     data["players"] = new_players
-    data.setdefault("matches", [])
-    data.setdefault("results", [])
+    if not isinstance(data.get("matches"), list):
+        data["matches"] = []
+        changed = True
+    if not isinstance(data.get("results"), list):
+        data["results"] = []
+        changed = True
     return data, changed
 
 
@@ -110,7 +128,7 @@ def _default_data() -> dict[str, Any]:
 def load_data() -> dict[str, Any]:
     token, gist_id = _get_gist_config()
     if not token:
-        return _default_data()
+        raise RuntimeError("Missing GITHUB_TOKEN in Streamlit Secrets.")
 
     url = f"https://api.github.com/gists/{gist_id}"
     req = Request(
@@ -142,19 +160,14 @@ def load_data() -> dict[str, Any]:
     if not isinstance(parsed, dict):
         return _default_data()
 
-    migrated, changed = migrate_players_schema(parsed)
-    if changed:
-        try:
-            save_data(migrated)
-        except RuntimeError:
-            pass
+    migrated, _ = migrate_players_schema(parsed)
     return migrated
 
 
 def save_data(data: dict[str, Any]) -> None:
     token, gist_id = _get_gist_config()
     if not token:
-        raise RuntimeError("Missing GITHUB_TOKEN in Streamlit secrets.")
+        raise RuntimeError("Missing GITHUB_TOKEN in Streamlit Secrets.")
 
     migrated, _ = migrate_players_schema(data)
     url = f"https://api.github.com/gists/{gist_id}"
