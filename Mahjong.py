@@ -593,6 +593,9 @@ def render_solo_mahjong(player: str, data: dict) -> None:
         )
         save_data(latest_data)
         game["saved"] = True
+        data.clear()
+        data.update(latest_data)
+        st.rerun()
 
 
 def render_challenge_mahjong(player: str, data: dict) -> None:
@@ -650,6 +653,8 @@ def render_challenge_mahjong(player: str, data: dict) -> None:
                         latest_ch["status"] = "pending_opponent"
                         save_data(latest_data)
                         game["saved"] = True
+                        data.clear()
+                        data.update(latest_data)
                         st.success(f"Time locked in ({_format_duration(elapsed)})! Waiting on **{other}**.")
                     else:
                         latest_ch["opponent_seconds"] = elapsed
@@ -692,6 +697,8 @@ def render_challenge_mahjong(player: str, data: dict) -> None:
                         )
                         save_data(latest_data)
                         game["saved"] = True
+                        data.clear()
+                        data.update(latest_data)
                         winner_name = latest_ch["creator"] if creator_won else latest_ch["opponent"]
                         st.success(
                             f"🏆 **{winner_name}** wins the race! "
@@ -735,20 +742,23 @@ def render_challenge_mahjong(player: str, data: dict) -> None:
             latest_data = load_data()
             latest_data.setdefault("mahjong_challenges", []).append(new_ch)
             save_data(latest_data)
+            data.clear()
+            data.update(latest_data)
             st.session_state[f"mj_active_ch_{player}"] = new_ch["id"]
             st.rerun()
 
 
-def render_mahjong_leaderboard(player: str, data: dict) -> None:
+def render_mahjong_leaderboard(player: str, data: dict | None = None) -> None:
     st.markdown("**🏆 Mahjong Leaderboard**")
-    mj_rows = [r for r in data["results"] if r.get("game") == "mahjong"]
+    fresh_data = load_data() if data is None else data
+    mj_rows = [r for r in fresh_data.get("results", []) if r.get("game") == "mahjong"]
     if not mj_rows:
         st.caption("No completed Mahjong boards yet.")
         return
 
     stats: dict[str, dict] = {}
     for r in mj_rows:
-        p = r["player"]
+        p = r.get("player") or player
         stats.setdefault(p, {"Clears": 0, "Race Wins": 0, "BestSec": None})
         if r.get("won"):
             stats[p]["Clears"] += 1
@@ -795,7 +805,7 @@ def render_mahjong(player: str | None = None) -> None:
         render_challenge_mahjong(player, data)
 
     with tab_lb:
-        render_mahjong_leaderboard(player, data)
+        render_mahjong_leaderboard(player, load_data())
 
 
 if __name__ == "__main__":
