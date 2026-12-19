@@ -58,19 +58,15 @@ ALL_TILES = [
     ("🌊", "South Wind"),
     ("🍃", "West Wind"),
     ("❄️", "North Wind"),
-    ("🎋1", "1 Bamboo"),
-    ("🎋2", "2 Bamboo"),
-    ("🎋3", "3 Bamboo"),
-    ("🎋4", "4 Bamboo"),
-    ("🎋5", "5 Bamboo"),
-    ("🔴1", "1 Dot"),
-    ("🔴2", "2 Dot"),
-    ("🔴3", "3 Dot"),
-    ("🔴4", "4 Dot"),
-    ("🔴5", "5 Dot"),
-    ("🔷1", "1 Char"),
-    ("🔷2", "2 Char"),
-    ("🔷3", "3 Char"),
+    ("🎋", "Bamboo"),
+    ("🔴", "Red Dot"),
+    ("🔵", "Blue Dot"),
+    ("🟡", "Gold Dot"),
+    ("🟣", "Purple Dot"),
+    ("🔷", "Blue Diamond"),
+    ("🔶", "Orange Diamond"),
+    ("⭐", "Star"),
+    ("🌙", "Moon"),
     ("🌸", "Spring"),
     ("☀️", "Summer"),
     ("🍂", "Autumn"),
@@ -78,7 +74,11 @@ ALL_TILES = [
     ("🌺", "Plum"),
     ("🌻", "Orchid"),
     ("🌼", "Chrysanthemum"),
-    ("🌷", "Bamboo Flower"),
+    ("🌷", "Tulip"),
+    ("🍀", "Clover"),
+    ("🍄", "Mushroom"),
+    ("🐚", "Shell"),
+    ("🦋", "Butterfly"),
 ]
 
 
@@ -327,7 +327,7 @@ def _inject_mahjong_style(slide_mode: bool) -> None:
                 border-radius: 10px !important;
             }
             [data-testid="stVerticalBlockBorderWrapper"]:has(.mj-slide-marker) button p {
-                font-size: 0.96rem !important;
+                font-size: 1.02rem !important;
                 font-weight: 700 !important;
                 line-height: 1.1 !important;
                 white-space: nowrap !important;
@@ -373,7 +373,7 @@ def _inject_mahjong_style(slide_mode: bool) -> None:
                 border-radius: 10px !important;
             }
             [data-testid="stHorizontalBlock"] button p {
-                font-size: 0.78rem !important;
+                font-size: 0.92rem !important;
                 font-weight: 700 !important;
                 line-height: 1.1 !important;
                 white-space: nowrap !important;
@@ -493,8 +493,7 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
                     is_sel = tid == game["selected_id"]
                     is_hint = tid in game["hint_ids"]
 
-                    prefix = "✓" if is_sel else ("!" if is_hint else "")
-                    label = f"{prefix}{tile['sym']}{layer_tag[tile['layer']]}"
+                    label = f"{tile['sym']}{layer_tag[tile['layer']]}"
                     btn_type = "primary" if (is_sel or is_hint) else "secondary"
 
                     if cols[c].button(
