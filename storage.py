@@ -49,6 +49,8 @@ def _get_gist_config() -> tuple[str | None, str | None]:
                 gist_id = st.secrets.get("GIST_ID")
         except Exception:
             pass
+    token = (token or "").strip() or None
+    gist_id = (gist_id or "").strip() or None
     return token, gist_id
 
 
@@ -75,13 +77,15 @@ def load_data() -> dict:
     token, gist_id = _get_gist_config()
     if not token or not gist_id:
         with _LOCK:
+            if st is not None:
+                st.session_state["gist_status"] = "local_only"
             return _load_local()
 
     url = f"https://api.github.com/gists/{gist_id}"
     req = urllib.request.Request(
         url,
         headers={
-            "Authorization": f"token {token}",
+            "Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github+json",
             "User-Agent": "FamilyPuzzleBox",
         },
@@ -91,14 +95,20 @@ def load_data() -> dict:
         try:
             with urllib.request.urlopen(req, timeout=10) as resp:
                 payload = json.loads(resp.read().decode("utf-8"))
-            files = payload.get("files", {})
-            entry = files.get(GIST_FILENAME)
+            files = payload.get("files") or {}
+            entry = files.get(GIST_FILENAME) or (next(iter(files.values())) if files else None)
             if entry and "content" in entry:
                 data = _normalize(json.loads(entry["content"]))
                 _save_local(data)
+                if st is not None:
+                    st.session_state["gist_status"] = "connected"
                 return data
-        except (urllib.error.URLError, json.JSONDecodeError, OSError, KeyError):
-            pass
+        except urllib.error.HTTPError as e:
+            if st is not None:
+                st.session_state["gist_status"] = f"HTTP {e.code}"
+        except (urllib.error.URLError, json.JSONDecodeError, OSError, KeyError) as e:
+            if st is not None:
+                st.session_state["gist_status"] = type(e).__name__
         return _load_local()
 
 
@@ -127,7 +137,7 @@ def save_data(data: dict) -> None:
             url,
             data=body,
             headers={
-                "Authorization": f"token {token}",
+                "Authorization": f"Bearer {token}",
                 "Accept": "application/vnd.github+json",
                 "Content-Type": "application/json",
                 "User-Agent": "FamilyPuzzleBox",
@@ -137,5 +147,14 @@ def save_data(data: dict) -> None:
         try:
             with urllib.request.urlopen(req, timeout=10):
                 pass
-        except (urllib.error.URLError, OSError):
-            pass
+            if st is not None:
+                st.session_state["gist_status"] = "connected"
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", errors="replace")[:200]
+            if st is not None:
+                st.session_state["gist_status"] = f"HTTP {e.code}"
+            raise RuntimeError(f"GitHub Gist save failed (HTTP {e.code}): {detail}") from e
+        except (urllib.error.URLError, OSError) as e:
+            if st is not None:
+                st.session_state["gist_status"] = type(e).__name__
+            raise RuntimeError(f"GitHub Gist save failed: {e}") from e
