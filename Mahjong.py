@@ -6,32 +6,71 @@ import uuid
 from datetime import date
 import streamlit as st
 
-DATA_FILE = "mastermind_data.json"
+try:
+    from storage import load_data, save_data
+except ImportError:
+    DATA_FILE = "mastermind_data.json"
+
+    def load_data() -> dict:
+        default = {
+            "players": {},
+            "challenges": [],
+            "othello_matches": [],
+            "connect4_matches": [],
+            "mahjong_challenges": [],
+            "results": [],
+        }
+        if not os.path.exists(DATA_FILE):
+            return default
+        try:
+            with open(DATA_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                return default
+            for key, val in default.items():
+                data.setdefault(key, json.loads(json.dumps(val)))
+            return data
+        except (json.JSONDecodeError, OSError):
+            return default
+
+    def save_data(data: dict) -> None:
+        with open(DATA_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
 
 GRID_ROWS = 8
 GRID_COLS = 6
 
+DIFF_EASY = "easy"
+DIFF_MEDIUM = "medium"
+DIFF_HARD = "hard"
+
+DIFFICULTY_LABELS = {
+    DIFF_EASY: "🟢 Easy (Shape Match)",
+    DIFF_MEDIUM: "🟡 Medium (Shape + #)",
+    DIFF_HARD: "🔴 Hard (Strict + Penalties)",
+}
+
 IDENTICAL_TILES = [
-    ("🀄", "Red Dragon"),
-    ("🟩", "Green Dragon"),
-    ("⬜", "White Dragon"),
-    ("🌪️", "East Wind"),
-    ("🌊", "South Wind"),
-    ("🍃", "West Wind"),
-    ("❄️", "North Wind"),
-    ("🎋1", "1 Bamboo"),
-    ("🎋2", "2 Bamboo"),
-    ("🎋3", "3 Bamboo"),
-    ("🎋4", "4 Bamboo"),
-    ("🎋5", "5 Bamboo"),
-    ("🔴1", "1 Dot"),
-    ("🔴2", "2 Dot"),
-    ("🔴3", "3 Dot"),
-    ("🔴4", "4 Dot"),
-    ("🔴5", "5 Dot"),
-    ("🔷1", "1 Char"),
-    ("🔷2", "2 Char"),
-    ("🔷3", "3 Char"),
+    ("🀄", "Red Dragon", "dragon"),
+    ("🟩", "Green Dragon", "dragon"),
+    ("⬜", "White Dragon", "dragon"),
+    ("🌪️", "East Wind", "wind"),
+    ("🌊", "South Wind", "wind"),
+    ("🍃", "West Wind", "wind"),
+    ("❄️", "North Wind", "wind"),
+    ("🎋1", "1 Bamboo", "bamboo"),
+    ("🎋2", "2 Bamboo", "bamboo"),
+    ("🎋3", "3 Bamboo", "bamboo"),
+    ("🎋4", "4 Bamboo", "bamboo"),
+    ("🎋5", "5 Bamboo", "bamboo"),
+    ("🔴1", "1 Dot", "dot"),
+    ("🔴2", "2 Dot", "dot"),
+    ("🔴3", "3 Dot", "dot"),
+    ("🔴4", "4 Dot", "dot"),
+    ("🔴5", "5 Dot", "dot"),
+    ("🔷1", "1 Char", "char"),
+    ("🔷2", "2 Char", "char"),
+    ("🔷3", "3 Char", "char"),
 ]
 
 SEASON_TILES = [
@@ -49,32 +88,10 @@ FLOWER_TILES = [
 ]
 
 
-def load_data() -> dict:
-    default = {
-        "players": {},
-        "challenges": [],
-        "othello_matches": [],
-        "connect4_matches": [],
-        "mahjong_challenges": [],
-        "results": [],
-    }
-    if not os.path.exists(DATA_FILE):
-        return default
-    try:
-        with open(DATA_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if not isinstance(data, dict):
-            return default
-        for key, val in default.items():
-            data.setdefault(key, json.loads(json.dumps(val)))
-        return data
-    except (json.JSONDecodeError, OSError):
-        return default
-
-
-def save_data(data: dict) -> None:
-    with open(DATA_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
+def _base_suit(sym: str, suit_family: str) -> str:
+    if suit_family in ("bamboo", "dot", "char"):
+        return suit_family
+    return sym
 
 
 def _pyramid_coords() -> list[tuple[int, int, int]]:
@@ -120,53 +137,65 @@ def is_tile_free(tile: dict, active_tiles: list[dict]) -> bool:
     return not (has_left and has_right)
 
 
-def tiles_match(t1: dict, t2: dict) -> bool:
+def tiles_match(t1: dict, t2: dict, difficulty: str = DIFF_MEDIUM) -> bool:
     if t1["id"] == t2["id"]:
         return False
+    if difficulty == DIFF_EASY:
+        return t1.get("suit_group", t1["group"]) == t2.get("suit_group", t2["group"])
     return t1["group"] == t2["group"]
 
 
-def _build_pair_deck(rng: random.Random, num_pairs: int) -> list[tuple[dict, dict]]:
+def _build_pair_deck(
+    rng: random.Random,
+    num_pairs: int,
+    difficulty: str = DIFF_MEDIUM,
+) -> list[tuple[dict, dict]]:
     pairs: list[tuple[dict, dict]] = []
 
     s_pick = rng.sample(SEASON_TILES, 2)
     pairs.append(
         (
-            {"sym": s_pick[0][0], "name": s_pick[0][1], "group": "SEASON"},
-            {"sym": s_pick[1][0], "name": s_pick[1][1], "group": "SEASON"},
+            {"sym": s_pick[0][0], "name": s_pick[0][1], "group": "SEASON", "suit_group": "SEASON"},
+            {"sym": s_pick[1][0], "name": s_pick[1][1], "group": "SEASON", "suit_group": "SEASON"},
         )
     )
 
     f_pick = rng.sample(FLOWER_TILES, 2)
     pairs.append(
         (
-            {"sym": f_pick[0][0], "name": f_pick[0][1], "group": "FLOWER"},
-            {"sym": f_pick[1][0], "name": f_pick[1][1], "group": "FLOWER"},
+            {"sym": f_pick[0][0], "name": f_pick[0][1], "group": "FLOWER", "suit_group": "FLOWER"},
+            {"sym": f_pick[1][0], "name": f_pick[1][1], "group": "FLOWER", "suit_group": "FLOWER"},
         )
     )
 
-    pair_pool: list[tuple[str, str]] = []
-    for sym, name in IDENTICAL_TILES:
-        pair_pool.append((sym, name))
-        pair_pool.append((sym, name))
+    pool = list(IDENTICAL_TILES)
+    if difficulty == DIFF_EASY:
+        # Favor distinct suits so Easy feels distinct from rank-matching
+        pool = [t for t in pool if t[2] in ("dragon", "wind", "bamboo", "dot", "char")]
+
+    pair_pool: list[tuple[str, str, str]] = []
+    for sym, name, family in pool:
+        pair_pool.append((sym, name, family))
+        pair_pool.append((sym, name, family))
 
     needed = max(0, num_pairs - len(pairs))
-    sample_count = min(needed, len(pair_pool))
-    chosen_std = rng.sample(pair_pool, sample_count)
-    for sym, name in chosen_std:
+    chosen_std = rng.sample(pair_pool, min(needed, len(pair_pool)))
+    for sym, name, family in chosen_std:
+        suit_group = f"SUIT_{_base_suit(sym, family)}"
         pairs.append(
             (
-                {"sym": sym, "name": name, "group": f"STD_{sym}"},
-                {"sym": sym, "name": name, "group": f"STD_{sym}"},
+                {"sym": sym, "name": name, "group": f"STD_{sym}", "suit_group": suit_group},
+                {"sym": sym, "name": name, "group": f"STD_{sym}", "suit_group": suit_group},
             )
         )
 
     while len(pairs) < num_pairs:
-        sym, name = rng.choice(IDENTICAL_TILES)
+        sym, name, family = rng.choice(pool)
+        suit_group = f"SUIT_{_base_suit(sym, family)}"
         pairs.append(
             (
-                {"sym": sym, "name": name, "group": f"STD_{sym}"},
-                {"sym": sym, "name": name, "group": f"STD_{sym}"},
+                {"sym": sym, "name": name, "group": f"STD_{sym}", "suit_group": suit_group},
+                {"sym": sym, "name": name, "group": f"STD_{sym}", "suit_group": suit_group},
             )
         )
 
@@ -174,13 +203,13 @@ def _build_pair_deck(rng: random.Random, num_pairs: int) -> list[tuple[dict, dic
     return pairs[:num_pairs]
 
 
-def generate_solvable_board(seed: int) -> list[dict]:
+def generate_solvable_board(seed: int, difficulty: str = DIFF_MEDIUM) -> list[dict]:
     coords = _pyramid_coords()
     num_tiles = len(coords)
 
     for attempt in range(30):
         rng = random.Random(seed + attempt * 7919)
-        deck_pairs = _build_pair_deck(rng, num_tiles // 2)
+        deck_pairs = _build_pair_deck(rng, num_tiles // 2, difficulty=difficulty)
 
         slots = [
             {"id": idx, "layer": l, "r": r, "c": c}
@@ -225,25 +254,23 @@ def generate_solvable_board(seed: int) -> list[dict]:
                 assigned[id_a] = tile_a
                 assigned[id_b] = tile_b
 
-            board: list[dict] = []
-            for s in slots:
-                info = assigned[s["id"]]
-                board.append(
-                    {
-                        "id": s["id"],
-                        "layer": s["layer"],
-                        "r": s["r"],
-                        "c": s["c"],
-                        "sym": info["sym"],
-                        "name": info["name"],
-                        "group": info["group"],
-                        "removed": False,
-                    }
-                )
-            return board
+            return [
+                {
+                    "id": s["id"],
+                    "layer": s["layer"],
+                    "r": s["r"],
+                    "c": s["c"],
+                    "sym": assigned[s["id"]]["sym"],
+                    "name": assigned[s["id"]]["name"],
+                    "group": assigned[s["id"]]["group"],
+                    "suit_group": assigned[s["id"]]["suit_group"],
+                    "removed": False,
+                }
+                for s in slots
+            ]
 
     fallback_rng = random.Random(seed)
-    fallback_pairs = _build_pair_deck(fallback_rng, num_tiles // 2)
+    fallback_pairs = _build_pair_deck(fallback_rng, num_tiles // 2, difficulty=difficulty)
     flat_faces = [tile for pair in fallback_pairs for tile in pair]
     fallback_rng.shuffle(flat_faces)
     return [
@@ -255,46 +282,57 @@ def generate_solvable_board(seed: int) -> list[dict]:
             "sym": flat_faces[idx]["sym"],
             "name": flat_faces[idx]["name"],
             "group": flat_faces[idx]["group"],
+            "suit_group": flat_faces[idx]["suit_group"],
             "removed": False,
         }
         for idx, (l, r, c) in enumerate(coords)
     ]
 
 
-def find_available_moves(tiles: list[dict]) -> list[tuple[dict, dict]]:
+def find_available_moves(tiles: list[dict], difficulty: str = DIFF_MEDIUM) -> list[tuple[dict, dict]]:
     active = [t for t in tiles if not t["removed"]]
     free = [t for t in active if is_tile_free(t, active)]
     moves: list[tuple[dict, dict]] = []
     for i in range(len(free)):
         for j in range(i + 1, len(free)):
-            if tiles_match(free[i], free[j]):
+            if tiles_match(free[i], free[j], difficulty=difficulty):
                 moves.append((free[i], free[j]))
     return moves
 
 
-def shuffle_remaining_tiles(tiles: list[dict]) -> list[dict]:
+def shuffle_remaining_tiles(tiles: list[dict], difficulty: str = DIFF_MEDIUM) -> list[dict]:
     active = [t for t in tiles if not t["removed"]]
     if len(active) < 2:
         return tiles
 
-    faces = [{"sym": t["sym"], "name": t["name"], "group": t["group"]} for t in active]
+    faces = [
+        {
+            "sym": t["sym"],
+            "name": t["name"],
+            "group": t["group"],
+            "suit_group": t.get("suit_group", t["group"]),
+        }
+        for t in active
+    ]
     for _ in range(40):
         random.shuffle(faces)
         for t, face in zip(active, faces):
             t["sym"] = face["sym"]
             t["name"] = face["name"]
             t["group"] = face["group"]
-        if find_available_moves(tiles):
+            t["suit_group"] = face["suit_group"]
+        if find_available_moves(tiles, difficulty=difficulty):
             break
     return tiles
 
 
-def _new_game_state(seed: int | None = None) -> dict:
+def _new_game_state(seed: int | None = None, difficulty: str = DIFF_MEDIUM) -> dict:
     if seed is None:
         seed = random.randint(10000, 999999)
     return {
         "seed": seed,
-        "tiles": generate_solvable_board(seed),
+        "difficulty": difficulty,
+        "tiles": generate_solvable_board(seed, difficulty=difficulty),
         "selected_id": None,
         "hint_ids": [],
         "hints_used": 0,
@@ -333,10 +371,11 @@ def _inject_mahjong_style() -> None:
 def _render_board_ui(game: dict, key_prefix: str) -> None:
     _inject_mahjong_style()
 
+    difficulty = game.get("difficulty", DIFF_MEDIUM)
     tiles = game["tiles"]
     active = [t for t in tiles if not t["removed"]]
     free_ids = {t["id"] for t in active if is_tile_free(t, active)}
-    moves_left = len(find_available_moves(tiles))
+    moves_left = len(find_available_moves(tiles, difficulty=difficulty))
 
     elapsed = (game["end_ts"] or time.time()) - game["start_ts"]
     s1, s2, s3 = st.columns(3)
@@ -347,13 +386,14 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
     if game["status"] == "won":
         st.success(
             f"🎉 Board cleared in **{_format_duration(elapsed)}** "
-            f"({game['hints_used']} hints, {game['shuffles_used']} shuffles)!"
+            f"({DIFFICULTY_LABELS.get(difficulty, difficulty)} · "
+            f"{game['hints_used']} hints, {game['shuffles_used']} shuffles)!"
         )
         return
 
     b1, b2, b3 = st.columns(3)
     if b1.button("💡 Hint", key=f"{key_prefix}_hint", use_container_width=True):
-        avail = find_available_moves(tiles)
+        avail = find_available_moves(tiles, difficulty=difficulty)
         if avail:
             pair = avail[0]
             game["hint_ids"] = [pair[0]["id"], pair[1]["id"]]
@@ -364,7 +404,7 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
             st.warning("No open pairs left — tap **🔀 Shuffle**!")
 
     if b2.button("🔀 Shuffle", key=f"{key_prefix}_shuf", use_container_width=True):
-        shuffle_remaining_tiles(tiles)
+        shuffle_remaining_tiles(tiles, difficulty=difficulty)
         game["selected_id"] = None
         game["hint_ids"] = []
         game["shuffles_used"] += 1
@@ -380,11 +420,21 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
 
     selected_tile = next((t for t in active if t["id"] == game["selected_id"]), None)
     if selected_tile:
+        rule_hint = (
+            "matching shape/suit (Easy)"
+            if difficulty == DIFF_EASY
+            else "exact matching tile (shape + #)"
+        )
         st.caption(
-            f"Selected: **{selected_tile['sym']} {selected_tile['name']}** — tap its matching free tile."
+            f"Selected: **{selected_tile['sym']} {selected_tile['name']}** — tap its {rule_hint}."
         )
     else:
-        st.caption("Tap any lit free tile, then tap its match. Seasons 🌸☀️🍂⛄ & Flowers 🌺🌻🌼🌷 match within their group.")
+        if difficulty == DIFF_EASY:
+            st.caption("🟢 **Easy:** Match by shape/suit (numbers ignored). Seasons & Flowers match within their group.")
+        elif difficulty == DIFF_HARD:
+            st.caption("🔴 **Hard:** Exact shape + # required. Hints & shuffles add heavy race penalties.")
+        else:
+            st.caption("🟡 **Medium:** Exact shape + # required. Seasons 🌸☀️🍂⛄ & Flowers 🌺🌻🌼🌷 match within group.")
 
     top_cell: dict[tuple[int, int], dict] = {}
     for t in active:
@@ -392,7 +442,8 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
         if pos not in top_cell or t["layer"] > top_cell[pos]["layer"]:
             top_cell[pos] = t
 
-    layer_tag = {0: "", 1: "²", 2: "³"}
+    # Clean layer markers instead of superscripts that collide with tile digits
+    layer_tag = {0: "", 1: "·2", 2: "·3"}
     clicked_id: int | None = None
 
     for r in range(GRID_ROWS):
@@ -436,7 +487,7 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
                 game["hint_ids"] = []
             else:
                 first_tile = next((t for t in active if t["id"] == game["selected_id"]), None)
-                if first_tile and tiles_match(first_tile, clicked_tile):
+                if first_tile and tiles_match(first_tile, clicked_tile, difficulty=difficulty):
                     first_tile["removed"] = True
                     clicked_tile["removed"] = True
                     game["selected_id"] = None
@@ -451,26 +502,44 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
 
 
 def render_solo_mahjong(player: str, data: dict) -> None:
+    diff_key = f"mj_solo_diff_{player}"
+    selected_diff = st.session_state.get(diff_key, DIFF_MEDIUM)
+
+    diff_choice = st.radio(
+        "Difficulty",
+        options=[DIFF_EASY, DIFF_MEDIUM, DIFF_HARD],
+        format_func=lambda d: DIFFICULTY_LABELS[d],
+        index=[DIFF_EASY, DIFF_MEDIUM, DIFF_HARD].index(selected_diff),
+        horizontal=True,
+        key=f"mj_solo_diff_radio_{player}",
+        label_visibility="collapsed",
+    )
+
     game_key = f"mj_solo_{player}"
-    if game_key not in st.session_state:
-        st.session_state[game_key] = _new_game_state()
+    if diff_choice != selected_diff or game_key not in st.session_state:
+        st.session_state[diff_key] = diff_choice
+        st.session_state[game_key] = _new_game_state(difficulty=diff_choice)
+        if diff_choice != selected_diff:
+            st.rerun()
 
     game = st.session_state[game_key]
 
     top_l, top_r = st.columns(2)
-    top_l.caption(f"Deal **#{game['seed']}**")
+    top_l.caption(f"Deal **#{game['seed']}** · {DIFFICULTY_LABELS[game.get('difficulty', DIFF_MEDIUM)]}")
     if top_r.button("🔄 New Board", key=f"mj_solo_new_{player}", use_container_width=True):
-        st.session_state[game_key] = _new_game_state()
+        st.session_state[game_key] = _new_game_state(difficulty=diff_choice)
         st.rerun()
 
     _render_board_ui(game, key_prefix=f"mj_solo_{player}")
 
     if game["status"] == "won" and not game["saved"]:
         elapsed = round((game["end_ts"] or time.time()) - game["start_ts"], 1)
-        data["results"].append(
+        latest_data = load_data()
+        latest_data.setdefault("results", []).append(
             {
                 "game": "mahjong",
                 "mode": "solo",
+                "difficulty": game.get("difficulty", DIFF_MEDIUM),
                 "player": player,
                 "opponent": "Solo",
                 "won": True,
@@ -480,7 +549,7 @@ def render_solo_mahjong(player: str, data: dict) -> None:
                 "date": str(date.today()),
             }
         )
-        save_data(data)
+        save_data(latest_data)
         game["saved"] = True
 
 
@@ -494,10 +563,11 @@ def render_challenge_mahjong(player: str, data: dict) -> None:
     if incoming:
         st.markdown("**⚔️ Incoming Board Races**")
         for ch in incoming:
+            diff = ch.get("difficulty", DIFF_MEDIUM)
             c_l, c_r = st.columns([2, 1])
             c_l.markdown(
-                f"From **{ch['creator']}** · Deal **#{ch['seed']}** "
-                f"({_format_duration(ch['creator_seconds'])})"
+                f"From **{ch['creator']}** · {DIFFICULTY_LABELS.get(diff, diff)} · "
+                f"Deal **#{ch['seed']}** ({_format_duration(ch['creator_seconds'])})"
             )
             if c_r.button("Race!", key=f"mj_accept_{ch['id']}", type="primary", use_container_width=True):
                 st.session_state[f"mj_active_ch_{player}"] = ch["id"]
@@ -510,65 +580,82 @@ def render_challenge_mahjong(player: str, data: dict) -> None:
         if ch:
             role = "creator" if ch["creator"] == player else "opponent"
             other = ch["opponent"] if role == "creator" else ch["creator"]
-            st.markdown(f"**⚔️ Seeded Race vs {other} · Deal #{ch['seed']}**")
+            diff = ch.get("difficulty", DIFF_MEDIUM)
+            st.markdown(
+                f"**⚔️ Seeded Race vs {other} · Deal #{ch['seed']}** "
+                f"({DIFFICULTY_LABELS.get(diff, diff)})"
+            )
 
             board_key = f"mj_ch_board_{ch['id']}_{player}"
             if board_key not in st.session_state:
-                st.session_state[board_key] = _new_game_state(seed=ch["seed"])
+                st.session_state[board_key] = _new_game_state(seed=ch["seed"], difficulty=diff)
 
             game = st.session_state[board_key]
             _render_board_ui(game, key_prefix=board_key)
 
             if game["status"] == "won" and not game["saved"]:
                 elapsed = round((game["end_ts"] or time.time()) - game["start_ts"], 1)
-                if role == "creator":
-                    ch["creator_seconds"] = elapsed
-                    ch["creator_hints"] = game["hints_used"]
-                    ch["creator_shuffles"] = game["shuffles_used"]
-                    ch["status"] = "pending_opponent"
-                    save_data(data)
-                    game["saved"] = True
-                    st.success(f"Time locked in ({_format_duration(elapsed)})! Waiting on **{other}**.")
-                else:
-                    ch["opponent_seconds"] = elapsed
-                    ch["opponent_hints"] = game["hints_used"]
-                    ch["opponent_shuffles"] = game["shuffles_used"]
-                    ch["status"] = "completed"
+                latest_data = load_data()
+                latest_ch = next(
+                    (c for c in latest_data.get("mahjong_challenges", []) if c["id"] == ch["id"]),
+                    None,
+                )
+                if latest_ch is not None:
+                    if role == "creator":
+                        latest_ch["creator_seconds"] = elapsed
+                        latest_ch["creator_hints"] = game["hints_used"]
+                        latest_ch["creator_shuffles"] = game["shuffles_used"]
+                        latest_ch["status"] = "pending_opponent"
+                        save_data(latest_data)
+                        game["saved"] = True
+                        st.success(f"Time locked in ({_format_duration(elapsed)})! Waiting on **{other}**.")
+                    else:
+                        latest_ch["opponent_seconds"] = elapsed
+                        latest_ch["opponent_hints"] = game["hints_used"]
+                        latest_ch["opponent_shuffles"] = game["shuffles_used"]
+                        latest_ch["status"] = "completed"
 
-                    c_score = (ch["creator_hints"] + ch["creator_shuffles"], ch["creator_seconds"])
-                    o_score = (ch["opponent_hints"] + ch["opponent_shuffles"], ch["opponent_seconds"])
-                    creator_won = c_score <= o_score
+                        penalty_mult = 15 if diff == DIFF_HARD else 5
+                        c_adj = latest_ch["creator_seconds"] + (
+                            latest_ch["creator_hints"] + latest_ch["creator_shuffles"]
+                        ) * penalty_mult
+                        o_adj = latest_ch["opponent_seconds"] + (
+                            latest_ch["opponent_hints"] + latest_ch["opponent_shuffles"]
+                        ) * penalty_mult
+                        creator_won = c_adj <= o_adj
 
-                    data["results"].append(
-                        {
-                            "game": "mahjong",
-                            "mode": "challenge",
-                            "player": ch["creator"],
-                            "opponent": ch["opponent"],
-                            "won": creator_won,
-                            "seconds": ch["creator_seconds"],
-                            "date": str(date.today()),
-                        }
-                    )
-                    data["results"].append(
-                        {
-                            "game": "mahjong",
-                            "mode": "challenge",
-                            "player": ch["opponent"],
-                            "opponent": ch["creator"],
-                            "won": not creator_won,
-                            "seconds": ch["opponent_seconds"],
-                            "date": str(date.today()),
-                        }
-                    )
-                    save_data(data)
-                    game["saved"] = True
-                    winner_name = ch["creator"] if creator_won else ch["opponent"]
-                    st.success(
-                        f"🏆 **{winner_name}** wins the race! "
-                        f"({ch['creator']}: {_format_duration(ch['creator_seconds'])} vs "
-                        f"{ch['opponent']}: {_format_duration(ch['opponent_seconds'])})"
-                    )
+                        latest_data.setdefault("results", []).extend(
+                            [
+                                {
+                                    "game": "mahjong",
+                                    "mode": "challenge",
+                                    "difficulty": diff,
+                                    "player": latest_ch["creator"],
+                                    "opponent": latest_ch["opponent"],
+                                    "won": creator_won,
+                                    "seconds": latest_ch["creator_seconds"],
+                                    "date": str(date.today()),
+                                },
+                                {
+                                    "game": "mahjong",
+                                    "mode": "challenge",
+                                    "difficulty": diff,
+                                    "player": latest_ch["opponent"],
+                                    "opponent": latest_ch["creator"],
+                                    "won": not creator_won,
+                                    "seconds": latest_ch["opponent_seconds"],
+                                    "date": str(date.today()),
+                                },
+                            ]
+                        )
+                        save_data(latest_data)
+                        game["saved"] = True
+                        winner_name = latest_ch["creator"] if creator_won else latest_ch["opponent"]
+                        st.success(
+                            f"🏆 **{winner_name}** wins the race! "
+                            f"({latest_ch['creator']}: {_format_duration(latest_ch['creator_seconds'])} vs "
+                            f"{latest_ch['opponent']}: {_format_duration(latest_ch['opponent_seconds'])})"
+                        )
 
             if st.button("Close Race Board", key=f"mj_close_ch_{player}", use_container_width=True):
                 st.session_state.pop(f"mj_active_ch_{player}", None)
@@ -581,6 +668,13 @@ def render_challenge_mahjong(player: str, data: dict) -> None:
         st.info("Once another player joins, you can race them on the exact same tile deal.")
     else:
         opp = st.selectbox("Race against:", other_players, key=f"mj_new_opp_{player}")
+        diff_choice = st.selectbox(
+            "Difficulty:",
+            [DIFF_EASY, DIFF_MEDIUM, DIFF_HARD],
+            index=1,
+            format_func=lambda d: DIFFICULTY_LABELS[d],
+            key=f"mj_ch_diff_{player}",
+        )
         if st.button(
             f"Play Seeded Deal & Send to {opp}",
             key=f"mj_start_ch_{player}",
@@ -590,13 +684,15 @@ def render_challenge_mahjong(player: str, data: dict) -> None:
             new_ch = {
                 "id": str(uuid.uuid4())[:8],
                 "seed": random.randint(10000, 999999),
+                "difficulty": diff_choice,
                 "creator": player,
                 "opponent": opp,
                 "status": "creating",
                 "created": str(date.today()),
             }
-            challenges.append(new_ch)
-            save_data(data)
+            latest_data = load_data()
+            latest_data.setdefault("mahjong_challenges", []).append(new_ch)
+            save_data(latest_data)
             st.session_state[f"mj_active_ch_{player}"] = new_ch["id"]
             st.rerun()
 
