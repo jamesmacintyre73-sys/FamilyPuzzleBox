@@ -290,29 +290,87 @@ def _format_duration(seconds: float) -> str:
     return f"{mins}:{rem:02d}"
 
 
-def _inject_mahjong_style() -> None:
-    st.markdown(
-        """
-        <style>
-        div[data-testid="stHorizontalBlock"] {
-            gap: 0.25rem !important;
-        }
-        div[data-testid="stHorizontalBlock"] button {
-            min-height: 3.15rem !important;
-            padding: 0.25rem 0.1rem !important;
-            font-size: 0.92rem !important;
-            font-weight: 700 !important;
-            line-height: 1.1 !important;
-            border-radius: 10px !important;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
+def _inject_mahjong_style(slide_mode: bool) -> None:
+    if slide_mode:
+        st.markdown(
+            """
+            <style>
+            .block-container {
+                max-width: 100% !important;
+                padding-left: 0.4rem !important;
+                padding-right: 0.4rem !important;
+            }
+            [data-testid="stVerticalBlockBorderWrapper"] {
+                overflow-x: auto !important;
+                overflow-y: auto !important;
+                max-height: 70vh !important;
+                -webkit-overflow-scrolling: touch !important;
+            }
+            [data-testid="stVerticalBlockBorderWrapper"] div[data-testid="stHorizontalBlock"] {
+                flex-wrap: nowrap !important;
+                gap: 0.28rem !important;
+                min-width: 430px !important;
+            }
+            [data-testid="stVerticalBlockBorderWrapper"] div[data-testid="stHorizontalBlock"] > div {
+                min-width: 66px !important;
+                flex: 1 0 66px !important;
+            }
+            [data-testid="stVerticalBlockBorderWrapper"] div[data-testid="stHorizontalBlock"] button {
+                min-height: 3.55rem !important;
+                padding: 0.2rem 0.1rem !important;
+                border-radius: 10px !important;
+            }
+            [data-testid="stVerticalBlockBorderWrapper"] div[data-testid="stHorizontalBlock"] button p {
+                font-size: 0.90rem !important;
+                font-weight: 700 !important;
+                line-height: 1.1 !important;
+                white-space: nowrap !important;
+                margin: 0 !important;
+            }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+    else:
+        st.markdown(
+            """
+            <style>
+            .block-container {
+                max-width: 100% !important;
+                padding-left: 0.4rem !important;
+                padding-right: 0.4rem !important;
+            }
+            div[data-testid="stHorizontalBlock"] {
+                gap: 0.18rem !important;
+                flex-wrap: nowrap !important;
+            }
+            div[data-testid="stHorizontalBlock"] > div {
+                min-width: 0 !important;
+                flex: 1 1 0 !important;
+            }
+            div[data-testid="stHorizontalBlock"] button {
+                min-height: 3.35rem !important;
+                padding: 0.15rem 0.05rem !important;
+                border-radius: 10px !important;
+            }
+            div[data-testid="stHorizontalBlock"] button p {
+                font-size: 0.78rem !important;
+                font-weight: 700 !important;
+                line-height: 1.1 !important;
+                white-space: nowrap !important;
+                letter-spacing: -0.02em !important;
+                margin: 0 !important;
+            }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
 
 
 def _render_board_ui(game: dict, key_prefix: str) -> None:
-    _inject_mahjong_style()
+    slide_key = f"{key_prefix}_slide_mode"
+    slide_mode = st.session_state.get(slide_key, True)
+    _inject_mahjong_style(slide_mode)
 
     difficulty = game.get("difficulty", DIFF_MEDIUM)
     tiles = game["tiles"]
@@ -334,7 +392,7 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
         )
         return
 
-    b1, b2, b3 = st.columns(3)
+    b1, b2, b3, b4 = st.columns(4)
     if b1.button("💡 Hint", key=f"{key_prefix}_hint", use_container_width=True):
         avail = find_available_moves(tiles)
         if avail:
@@ -353,9 +411,14 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
         game["shuffles_used"] += 1
         st.rerun()
 
-    if b3.button("✖️ Clear Sel", key=f"{key_prefix}_clr", use_container_width=True):
+    if b3.button("✖️ Clear", key=f"{key_prefix}_clr", use_container_width=True):
         game["selected_id"] = None
         game["hint_ids"] = []
+        st.rerun()
+
+    toggle_label = "📱 Fit" if slide_mode else "↔️ Slide"
+    if b4.button(toggle_label, key=f"{key_prefix}_view_toggle", use_container_width=True):
+        st.session_state[slide_key] = not slide_mode
         st.rerun()
 
     if moves_left == 0 and active:
@@ -367,7 +430,8 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
             f"Selected: **{selected_tile['sym']} {selected_tile['name']}** — tap its exact match."
         )
     else:
-        st.caption("Bright = Free to tap · Dimmed = Blocked · ▫️ = Layer 2 · 🔺 = Layer 3")
+        view_hint = "↔️ Slide board to pan · " if slide_mode else ""
+        st.caption(f"{view_hint}Bright = Free · Dimmed = Blocked · ▫ = Layer 2 · ▲ = Layer 3")
 
     top_cell: dict[tuple[int, int], dict] = {}
     for t in active:
@@ -375,38 +439,39 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
         if pos not in top_cell or t["layer"] > top_cell[pos]["layer"]:
             top_cell[pos] = t
 
-    layer_tag = {0: "", 1: " ▫️", 2: " 🔺"}
+    layer_tag = {0: "", 1: "▫", 2: "▲"}
     clicked_id: int | None = None
 
-    for r in range(GRID_ROWS):
-        cols = st.columns(GRID_COLS)
-        for c in range(GRID_COLS):
-            tile = top_cell.get((r, c))
-            if tile is None:
-                cols[c].button(
-                    "·",
-                    key=f"{key_prefix}_empty_{r}_{c}",
-                    use_container_width=True,
-                    disabled=True,
-                )
-            else:
-                tid = tile["id"]
-                is_free = tid in free_ids
-                is_sel = tid == game["selected_id"]
-                is_hint = tid in game["hint_ids"]
+    with st.container(border=True):
+        for r in range(GRID_ROWS):
+            cols = st.columns(GRID_COLS)
+            for c in range(GRID_COLS):
+                tile = top_cell.get((r, c))
+                if tile is None:
+                    cols[c].button(
+                        "·",
+                        key=f"{key_prefix}_empty_{r}_{c}",
+                        use_container_width=True,
+                        disabled=True,
+                    )
+                else:
+                    tid = tile["id"]
+                    is_free = tid in free_ids
+                    is_sel = tid == game["selected_id"]
+                    is_hint = tid in game["hint_ids"]
 
-                prefix = "✓" if is_sel else ("!" if is_hint else "")
-                label = f"{prefix}{tile['sym']}{layer_tag[tile['layer']]}"
-                btn_type = "primary" if (is_sel or is_hint) else "secondary"
+                    prefix = "✓" if is_sel else ("!" if is_hint else "")
+                    label = f"{prefix}{tile['sym']}{layer_tag[tile['layer']]}"
+                    btn_type = "primary" if (is_sel or is_hint) else "secondary"
 
-                if cols[c].button(
-                    label,
-                    key=f"{key_prefix}_tile_{tid}",
-                    use_container_width=True,
-                    disabled=not is_free,
-                    type=btn_type,
-                ):
-                    clicked_id = tid
+                    if cols[c].button(
+                        label,
+                        key=f"{key_prefix}_tile_{tid}",
+                        use_container_width=True,
+                        disabled=not is_free,
+                        type=btn_type,
+                    ):
+                        clicked_id = tid
 
     if clicked_id is not None:
         clicked_tile = next((t for t in active if t["id"] == clicked_id), None)
@@ -437,8 +502,8 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
         l1 = sum(1 for t in active if t["layer"] == 1)
         l0 = sum(1 for t in active if t["layer"] == 0)
         st.markdown(
-            f"- **🔺 Layer 3 (Top):** {l2} tiles\n"
-            f"- **▫️ Layer 2 (Middle):** {l1} tiles\n"
+            f"- **▲ Layer 3 (Top):** {l2} tiles\n"
+            f"- **▫ Layer 2 (Middle):** {l1} tiles\n"
             f"- **Base (Layer 1):** {l0} tiles"
         )
 
@@ -699,5 +764,5 @@ def render_mahjong(player: str | None = None) -> None:
 
 
 if __name__ == "__main__":
-    st.set_page_config(page_title="Mahjong | Puzzle Box", page_icon="🀄", layout="centered")
+    st.set_page_config(page_title="Mahjong | Puzzle Box", page_icon="🀄", layout="wide")
     render_mahjong()
