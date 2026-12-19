@@ -45,53 +45,41 @@ DIFF_MEDIUM = "medium"
 DIFF_HARD = "hard"
 
 DIFFICULTY_LABELS = {
-    DIFF_EASY: "🟢 Easy (Shape Match)",
-    DIFF_MEDIUM: "🟡 Medium (Shape + #)",
-    DIFF_HARD: "🔴 Hard (Strict + Penalties)",
+    DIFF_EASY: "🟢 Easy",
+    DIFF_MEDIUM: "🟡 Medium",
+    DIFF_HARD: "🔴 Hard",
 }
 
-IDENTICAL_TILES = [
-    ("🀄", "Red Dragon", "dragon"),
-    ("🟩", "Green Dragon", "dragon"),
-    ("⬜", "White Dragon", "dragon"),
-    ("🌪️", "East Wind", "wind"),
-    ("🌊", "South Wind", "wind"),
-    ("🍃", "West Wind", "wind"),
-    ("❄️", "North Wind", "wind"),
-    ("🎋1", "1 Bamboo", "bamboo"),
-    ("🎋2", "2 Bamboo", "bamboo"),
-    ("🎋3", "3 Bamboo", "bamboo"),
-    ("🎋4", "4 Bamboo", "bamboo"),
-    ("🎋5", "5 Bamboo", "bamboo"),
-    ("🔴1", "1 Dot", "dot"),
-    ("🔴2", "2 Dot", "dot"),
-    ("🔴3", "3 Dot", "dot"),
-    ("🔴4", "4 Dot", "dot"),
-    ("🔴5", "5 Dot", "dot"),
-    ("🔷1", "1 Char", "char"),
-    ("🔷2", "2 Char", "char"),
-    ("🔷3", "3 Char", "char"),
-]
-
-SEASON_TILES = [
+ALL_TILES = [
+    ("🀄", "Red Dragon"),
+    ("🟩", "Green Dragon"),
+    ("⬜", "White Dragon"),
+    ("🌪️", "East Wind"),
+    ("🌊", "South Wind"),
+    ("🍃", "West Wind"),
+    ("❄️", "North Wind"),
+    ("🎋1", "1 Bamboo"),
+    ("🎋2", "2 Bamboo"),
+    ("🎋3", "3 Bamboo"),
+    ("🎋4", "4 Bamboo"),
+    ("🎋5", "5 Bamboo"),
+    ("🔴1", "1 Dot"),
+    ("🔴2", "2 Dot"),
+    ("🔴3", "3 Dot"),
+    ("🔴4", "4 Dot"),
+    ("🔴5", "5 Dot"),
+    ("🔷1", "1 Char"),
+    ("🔷2", "2 Char"),
+    ("🔷3", "3 Char"),
     ("🌸", "Spring"),
     ("☀️", "Summer"),
     ("🍂", "Autumn"),
     ("⛄", "Winter"),
-]
-
-FLOWER_TILES = [
     ("🌺", "Plum"),
     ("🌻", "Orchid"),
     ("🌼", "Chrysanthemum"),
     ("🌷", "Bamboo Flower"),
 ]
-
-
-def _base_suit(sym: str, suit_family: str) -> str:
-    if suit_family in ("bamboo", "dot", "char"):
-        return suit_family
-    return sym
 
 
 def _pyramid_coords() -> list[tuple[int, int, int]]:
@@ -137,79 +125,42 @@ def is_tile_free(tile: dict, active_tiles: list[dict]) -> bool:
     return not (has_left and has_right)
 
 
-def tiles_match(t1: dict, t2: dict, difficulty: str = DIFF_MEDIUM) -> bool:
+def tiles_match(t1: dict, t2: dict) -> bool:
     if t1["id"] == t2["id"]:
         return False
-    if difficulty == DIFF_EASY:
-        return t1.get("suit_group", t1["group"]) == t2.get("suit_group", t2["group"])
-    return t1["group"] == t2["group"]
+    return t1["sym"] == t2["sym"]
 
 
-def _build_pair_deck(
-    rng: random.Random,
-    num_pairs: int,
-    difficulty: str = DIFF_MEDIUM,
-) -> list[tuple[dict, dict]]:
+def _build_pair_deck(rng: random.Random, num_pairs: int) -> list[tuple[dict, dict]]:
+    pair_pool: list[tuple[str, str]] = []
+    for sym, name in ALL_TILES:
+        pair_pool.append((sym, name))
+        pair_pool.append((sym, name))
+
+    rng.shuffle(pair_pool)
+    chosen = pair_pool[:num_pairs]
+
     pairs: list[tuple[dict, dict]] = []
-
-    s_pick = rng.sample(SEASON_TILES, 2)
-    pairs.append(
-        (
-            {"sym": s_pick[0][0], "name": s_pick[0][1], "group": "SEASON", "suit_group": "SEASON"},
-            {"sym": s_pick[1][0], "name": s_pick[1][1], "group": "SEASON", "suit_group": "SEASON"},
-        )
-    )
-
-    f_pick = rng.sample(FLOWER_TILES, 2)
-    pairs.append(
-        (
-            {"sym": f_pick[0][0], "name": f_pick[0][1], "group": "FLOWER", "suit_group": "FLOWER"},
-            {"sym": f_pick[1][0], "name": f_pick[1][1], "group": "FLOWER", "suit_group": "FLOWER"},
-        )
-    )
-
-    pool = list(IDENTICAL_TILES)
-    if difficulty == DIFF_EASY:
-        # Favor distinct suits so Easy feels distinct from rank-matching
-        pool = [t for t in pool if t[2] in ("dragon", "wind", "bamboo", "dot", "char")]
-
-    pair_pool: list[tuple[str, str, str]] = []
-    for sym, name, family in pool:
-        pair_pool.append((sym, name, family))
-        pair_pool.append((sym, name, family))
-
-    needed = max(0, num_pairs - len(pairs))
-    chosen_std = rng.sample(pair_pool, min(needed, len(pair_pool)))
-    for sym, name, family in chosen_std:
-        suit_group = f"SUIT_{_base_suit(sym, family)}"
-        pairs.append(
-            (
-                {"sym": sym, "name": name, "group": f"STD_{sym}", "suit_group": suit_group},
-                {"sym": sym, "name": name, "group": f"STD_{sym}", "suit_group": suit_group},
-            )
-        )
+    for sym, name in chosen:
+        tile_info = {"sym": sym, "name": name, "group": f"EXACT_{sym}"}
+        pairs.append((dict(tile_info), dict(tile_info)))
 
     while len(pairs) < num_pairs:
-        sym, name, family = rng.choice(pool)
-        suit_group = f"SUIT_{_base_suit(sym, family)}"
-        pairs.append(
-            (
-                {"sym": sym, "name": name, "group": f"STD_{sym}", "suit_group": suit_group},
-                {"sym": sym, "name": name, "group": f"STD_{sym}", "suit_group": suit_group},
-            )
-        )
+        sym, name = rng.choice(ALL_TILES)
+        tile_info = {"sym": sym, "name": name, "group": f"EXACT_{sym}"}
+        pairs.append((dict(tile_info), dict(tile_info)))
 
     rng.shuffle(pairs)
     return pairs[:num_pairs]
 
 
-def generate_solvable_board(seed: int, difficulty: str = DIFF_MEDIUM) -> list[dict]:
+def generate_solvable_board(seed: int) -> list[dict]:
     coords = _pyramid_coords()
     num_tiles = len(coords)
 
     for attempt in range(30):
         rng = random.Random(seed + attempt * 7919)
-        deck_pairs = _build_pair_deck(rng, num_tiles // 2, difficulty=difficulty)
+        deck_pairs = _build_pair_deck(rng, num_tiles // 2)
 
         slots = [
             {"id": idx, "layer": l, "r": r, "c": c}
@@ -263,14 +214,13 @@ def generate_solvable_board(seed: int, difficulty: str = DIFF_MEDIUM) -> list[di
                     "sym": assigned[s["id"]]["sym"],
                     "name": assigned[s["id"]]["name"],
                     "group": assigned[s["id"]]["group"],
-                    "suit_group": assigned[s["id"]]["suit_group"],
                     "removed": False,
                 }
                 for s in slots
             ]
 
     fallback_rng = random.Random(seed)
-    fallback_pairs = _build_pair_deck(fallback_rng, num_tiles // 2, difficulty=difficulty)
+    fallback_pairs = _build_pair_deck(fallback_rng, num_tiles // 2)
     flat_faces = [tile for pair in fallback_pairs for tile in pair]
     fallback_rng.shuffle(flat_faces)
     return [
@@ -282,46 +232,36 @@ def generate_solvable_board(seed: int, difficulty: str = DIFF_MEDIUM) -> list[di
             "sym": flat_faces[idx]["sym"],
             "name": flat_faces[idx]["name"],
             "group": flat_faces[idx]["group"],
-            "suit_group": flat_faces[idx]["suit_group"],
             "removed": False,
         }
         for idx, (l, r, c) in enumerate(coords)
     ]
 
 
-def find_available_moves(tiles: list[dict], difficulty: str = DIFF_MEDIUM) -> list[tuple[dict, dict]]:
+def find_available_moves(tiles: list[dict]) -> list[tuple[dict, dict]]:
     active = [t for t in tiles if not t["removed"]]
     free = [t for t in active if is_tile_free(t, active)]
     moves: list[tuple[dict, dict]] = []
     for i in range(len(free)):
         for j in range(i + 1, len(free)):
-            if tiles_match(free[i], free[j], difficulty=difficulty):
+            if tiles_match(free[i], free[j]):
                 moves.append((free[i], free[j]))
     return moves
 
 
-def shuffle_remaining_tiles(tiles: list[dict], difficulty: str = DIFF_MEDIUM) -> list[dict]:
+def shuffle_remaining_tiles(tiles: list[dict]) -> list[dict]:
     active = [t for t in tiles if not t["removed"]]
     if len(active) < 2:
         return tiles
 
-    faces = [
-        {
-            "sym": t["sym"],
-            "name": t["name"],
-            "group": t["group"],
-            "suit_group": t.get("suit_group", t["group"]),
-        }
-        for t in active
-    ]
+    faces = [{"sym": t["sym"], "name": t["name"], "group": t["group"]} for t in active]
     for _ in range(40):
         random.shuffle(faces)
         for t, face in zip(active, faces):
             t["sym"] = face["sym"]
             t["name"] = face["name"]
             t["group"] = face["group"]
-            t["suit_group"] = face["suit_group"]
-        if find_available_moves(tiles, difficulty=difficulty):
+        if find_available_moves(tiles):
             break
     return tiles
 
@@ -332,7 +272,7 @@ def _new_game_state(seed: int | None = None, difficulty: str = DIFF_MEDIUM) -> d
     return {
         "seed": seed,
         "difficulty": difficulty,
-        "tiles": generate_solvable_board(seed, difficulty=difficulty),
+        "tiles": generate_solvable_board(seed),
         "selected_id": None,
         "hint_ids": [],
         "hints_used": 0,
@@ -354,13 +294,16 @@ def _inject_mahjong_style() -> None:
     st.markdown(
         """
         <style>
+        div[data-testid="stHorizontalBlock"] {
+            gap: 0.25rem !important;
+        }
         div[data-testid="stHorizontalBlock"] button {
-            min-height: 2.55rem !important;
-            padding: 0.22rem 0.08rem !important;
-            font-size: 0.80rem !important;
+            min-height: 3.15rem !important;
+            padding: 0.25rem 0.1rem !important;
+            font-size: 0.92rem !important;
             font-weight: 700 !important;
-            line-height: 1.05 !important;
-            border-radius: 8px !important;
+            line-height: 1.1 !important;
+            border-radius: 10px !important;
         }
         </style>
         """,
@@ -375,7 +318,7 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
     tiles = game["tiles"]
     active = [t for t in tiles if not t["removed"]]
     free_ids = {t["id"] for t in active if is_tile_free(t, active)}
-    moves_left = len(find_available_moves(tiles, difficulty=difficulty))
+    moves_left = len(find_available_moves(tiles))
 
     elapsed = (game["end_ts"] or time.time()) - game["start_ts"]
     s1, s2, s3 = st.columns(3)
@@ -393,7 +336,7 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
 
     b1, b2, b3 = st.columns(3)
     if b1.button("💡 Hint", key=f"{key_prefix}_hint", use_container_width=True):
-        avail = find_available_moves(tiles, difficulty=difficulty)
+        avail = find_available_moves(tiles)
         if avail:
             pair = avail[0]
             game["hint_ids"] = [pair[0]["id"], pair[1]["id"]]
@@ -404,7 +347,7 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
             st.warning("No open pairs left — tap **🔀 Shuffle**!")
 
     if b2.button("🔀 Shuffle", key=f"{key_prefix}_shuf", use_container_width=True):
-        shuffle_remaining_tiles(tiles, difficulty=difficulty)
+        shuffle_remaining_tiles(tiles)
         game["selected_id"] = None
         game["hint_ids"] = []
         game["shuffles_used"] += 1
@@ -420,21 +363,11 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
 
     selected_tile = next((t for t in active if t["id"] == game["selected_id"]), None)
     if selected_tile:
-        rule_hint = (
-            "matching shape/suit (Easy)"
-            if difficulty == DIFF_EASY
-            else "exact matching tile (shape + #)"
-        )
         st.caption(
-            f"Selected: **{selected_tile['sym']} {selected_tile['name']}** — tap its {rule_hint}."
+            f"Selected: **{selected_tile['sym']} {selected_tile['name']}** — tap its exact match."
         )
     else:
-        if difficulty == DIFF_EASY:
-            st.caption("🟢 **Easy:** Match by shape/suit (numbers ignored). Seasons & Flowers match within their group.")
-        elif difficulty == DIFF_HARD:
-            st.caption("🔴 **Hard:** Exact shape + # required. Hints & shuffles add heavy race penalties.")
-        else:
-            st.caption("🟡 **Medium:** Exact shape + # required. Seasons 🌸☀️🍂⛄ & Flowers 🌺🌻🌼🌷 match within group.")
+        st.caption("Bright = Free to tap · Dimmed = Blocked · ▫️ = Layer 2 · 🔺 = Layer 3")
 
     top_cell: dict[tuple[int, int], dict] = {}
     for t in active:
@@ -442,8 +375,7 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
         if pos not in top_cell or t["layer"] > top_cell[pos]["layer"]:
             top_cell[pos] = t
 
-    # Clean layer markers instead of superscripts that collide with tile digits
-    layer_tag = {0: "", 1: "·2", 2: "·3"}
+    layer_tag = {0: "", 1: " ▫️", 2: " 🔺"}
     clicked_id: int | None = None
 
     for r in range(GRID_ROWS):
@@ -487,7 +419,7 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
                 game["hint_ids"] = []
             else:
                 first_tile = next((t for t in active if t["id"] == game["selected_id"]), None)
-                if first_tile and tiles_match(first_tile, clicked_tile, difficulty=difficulty):
+                if first_tile and tiles_match(first_tile, clicked_tile):
                     first_tile["removed"] = True
                     clicked_tile["removed"] = True
                     game["selected_id"] = None
@@ -499,6 +431,16 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
                     game["selected_id"] = clicked_id
                     game["hint_ids"] = []
             st.rerun()
+
+    with st.expander("🔍 Layer Breakdown"):
+        l2 = sum(1 for t in active if t["layer"] == 2)
+        l1 = sum(1 for t in active if t["layer"] == 1)
+        l0 = sum(1 for t in active if t["layer"] == 0)
+        st.markdown(
+            f"- **🔺 Layer 3 (Top):** {l2} tiles\n"
+            f"- **▫️ Layer 2 (Middle):** {l1} tiles\n"
+            f"- **Base (Layer 1):** {l0} tiles"
+        )
 
 
 def render_solo_mahjong(player: str, data: dict) -> None:
@@ -615,7 +557,7 @@ def render_challenge_mahjong(player: str, data: dict) -> None:
                         latest_ch["opponent_shuffles"] = game["shuffles_used"]
                         latest_ch["status"] = "completed"
 
-                        penalty_mult = 15 if diff == DIFF_HARD else 5
+                        penalty_mult = 0 if diff == DIFF_EASY else (15 if diff == DIFF_HARD else 5)
                         c_adj = latest_ch["creator_seconds"] + (
                             latest_ch["creator_hints"] + latest_ch["creator_shuffles"]
                         ) * penalty_mult
