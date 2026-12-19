@@ -425,26 +425,31 @@ def render_match_connect4(player: str, data: dict) -> None:
         elif st.session_state.get(sel_key) not in valid_ids:
             st.session_state[sel_key] = valid_ids[0]
 
-        selected_id = st.selectbox(
-            "Active match:",
-            valid_ids,
-            format_func=lambda mid: _label(next(m for m in ordered_active if m["id"] == mid)),
-            key=sel_key,
-            label_visibility="collapsed",
-        )
-        match = next(m for m in ordered_active if m["id"] == selected_id)
+        # Only show the dropdown when playing against 2+ different opponents
+        if len(opp_groups) > 1:
+            selected_id = st.selectbox(
+                "Active match:",
+                valid_ids,
+                format_func=lambda mid: _label(next(m for m in ordered_active if m["id"] == mid)),
+                key=sel_key,
+                label_visibility="collapsed",
+            )
+            match = next(m for m in ordered_active if m["id"] == selected_id)
+        else:
+            match = next(
+                (m for m in ordered_active if m["id"] == st.session_state[sel_key]),
+                ordered_active[0],
+            )
+
         board = match["board"]
         my_color = RED if match["red"] == player else YELLOW
         is_my_turn = match["turn"] == player
 
-        c1, c2 = st.columns(2)
-        c1.markdown(f"**🔴 {match['red']}** {'←' if match['turn'] == match['red'] else ''}")
-        c2.markdown(f"**🟡 {match['yellow']}** {'←' if match['turn'] == match['yellow'] else ''}")
+        status_icon = "🟢" if is_my_turn else "⏳"
+        turn_text = "Your turn" if is_my_turn else f"Waiting on {match['turn']}"
+        st.markdown(f"**{_short_name(match)}** · {status_icon} {turn_text}")
 
-        if is_my_turn:
-            st.caption(f"Your turn ({'🔴' if my_color == RED else '🟡'})")
-        else:
-            st.info(f"⏳ Waiting on **{match['turn']}**")
+        if not is_my_turn:
             next_waiting = next(
                 (m for m in ordered_active if m["id"] != match["id"] and m["turn"] == player),
                 None,
@@ -527,6 +532,7 @@ def render_match_connect4(player: str, data: dict) -> None:
                     st.session_state["c4_flash"] = f"Move saved ({match_tag}) — waiting on {opp_player}."
 
                 save_data(latest_data)
+                st.session_state["c4_active_match_id"] = latest_match["id"]
                 st.rerun()
     else:
         st.caption("No active matches right now.")
