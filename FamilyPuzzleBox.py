@@ -292,61 +292,59 @@ def handle_auth(data: dict) -> str | None:
             return matched_name
 
     st.subheader("🔐 Puzzle Box")
-    st.caption("Sign in once, then tap **Add to Home Screen** on your phone to stay logged in automatically.")
+    st.caption("Enter your first name and 4-digit PIN. Sign in once, then tap **Add to Home Screen** to stay logged in.")
 
-    existing_players = sorted(data["players"].keys())
-    tab_login, tab_new = st.tabs(["Existing Player", "New Player"])
+    name_input = st.text_input("First Name", value=url_player, key="auth_name").strip()
+    pin_input = st.text_input("4-Digit PIN", type="password", max_chars=4, key="auth_pin").strip()
 
-    with tab_login:
-        if not existing_players:
-            st.info("No players yet — create the first profile in the **New Player** tab!")
+    col_login, col_create = st.columns(2)
+    with col_login:
+        unlock_clicked = st.button("Unlock", use_container_width=True, type="primary")
+    with col_create:
+        create_clicked = st.button("Create Profile", use_container_width=True)
+
+    if unlock_clicked:
+        if not name_input:
+            st.error("Please enter your first name.")
+        elif not (pin_input.isdigit() and len(pin_input) == 4):
+            st.error("PIN must be exactly 4 digits.")
         else:
-            default_idx = 0
-            if url_player:
-                for i, name in enumerate(existing_players):
-                    if name.lower() == url_player.lower():
-                        default_idx = i
-                        break
-            selected_name = st.selectbox("Who's playing?", existing_players, index=default_idx)
-            pin_input = st.text_input("4-Digit PIN", type="password", max_chars=4, key="login_pin")
-            if st.button("Unlock", use_container_width=True, type="primary"):
-                if data["players"][selected_name]["pin"] == pin_input.strip():
-                    clear_game_cache()
-                    st.session_state["current_player"] = selected_name
-                    st.query_params["player"] = selected_name
-                    st.query_params["pin"] = pin_input.strip()
-                    st.rerun()
-                else:
-                    st.error("Incorrect PIN.")
-
-    with tab_new:
-        new_name = st.text_input("First Name (e.g., James, Jennifer)").strip()
-        new_pin = st.text_input("Choose a 4-Digit PIN", type="password", max_chars=4, key="new_pin").strip()
-        if st.button("Create Profile & Start", use_container_width=True, type="primary"):
-            if not new_name:
-                st.error("Please enter your name.")
-            elif not (new_pin.isdigit() and len(new_pin) == 4):
-                st.error("PIN must be exactly 4 digits.")
-            elif any(n.lower() == new_name.lower() for n in data["players"]):
-                st.error("That name already exists. Use the Existing Player tab.")
+            matched_name = next(
+                (name for name in data["players"] if name.lower() == name_input.lower()),
+                None,
+            )
+            if matched_name and data["players"][matched_name]["pin"] == pin_input:
+                clear_game_cache()
+                st.session_state["current_player"] = matched_name
+                st.query_params["player"] = matched_name
+                st.query_params["pin"] = pin_input
+                st.rerun()
             else:
-                latest_data = load_data()
-                if any(n.lower() == new_name.lower() for n in latest_data["players"]):
-                    st.error("That name already exists. Use the Existing Player tab.")
-                else:
-                    latest_data["players"][new_name] = {"pin": new_pin, "created": str(date.today())}
-                    try:
-                        save_data(latest_data)
-                    except RuntimeError as exc:
-                        st.error(str(exc))
-                        return None
-                    data.clear()
-                    data.update(latest_data)
-                    clear_game_cache()
-                    st.session_state["current_player"] = new_name
-                    st.query_params["player"] = new_name
-                    st.query_params["pin"] = new_pin
-                    st.rerun()
+                st.error("Name or PIN didn't match. Check spelling or tap Create Profile.")
+
+    if create_clicked:
+        if not name_input:
+            st.error("Please enter your first name.")
+        elif not (pin_input.isdigit() and len(pin_input) == 4):
+            st.error("PIN must be exactly 4 digits.")
+        else:
+            latest_data = load_data()
+            if any(n.lower() == name_input.lower() for n in latest_data["players"]):
+                st.error("That name already exists. Enter its PIN and tap Unlock.")
+            else:
+                latest_data["players"][name_input] = {"pin": pin_input, "created": str(date.today())}
+                try:
+                    save_data(latest_data)
+                except RuntimeError as exc:
+                    st.error(str(exc))
+                    return None
+                data.clear()
+                data.update(latest_data)
+                clear_game_cache()
+                st.session_state["current_player"] = name_input
+                st.query_params["player"] = name_input
+                st.query_params["pin"] = pin_input
+                st.rerun()
 
     return None
 
