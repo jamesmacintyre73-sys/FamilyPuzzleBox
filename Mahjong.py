@@ -297,35 +297,54 @@ def _inject_mahjong_style(slide_mode: bool) -> None:
             <style>
             .block-container {
                 max-width: 100% !important;
-                padding-left: 0.4rem !important;
-                padding-right: 0.4rem !important;
+                padding-left: 0.35rem !important;
+                padding-right: 0.35rem !important;
             }
-            [data-testid="stVerticalBlockBorderWrapper"] {
+            [data-testid="stVerticalBlockBorderWrapper"]:has(.mj-slide-marker) {
                 overflow-x: auto !important;
                 overflow-y: auto !important;
-                max-height: 70vh !important;
+                max-height: 68vh !important;
                 -webkit-overflow-scrolling: touch !important;
+                padding-bottom: 0.45rem !important;
             }
-            [data-testid="stVerticalBlockBorderWrapper"] div[data-testid="stHorizontalBlock"] {
+            [data-testid="stVerticalBlockBorderWrapper"]:has(.mj-slide-marker) [data-testid="stVerticalBlock"] {
+                width: max-content !important;
+                min-width: 516px !important;
+            }
+            [data-testid="stVerticalBlockBorderWrapper"]:has(.mj-slide-marker) [data-testid="stHorizontalBlock"] {
                 flex-wrap: nowrap !important;
-                gap: 0.28rem !important;
-                min-width: 430px !important;
+                gap: 0.32rem !important;
+                width: max-content !important;
             }
-            [data-testid="stVerticalBlockBorderWrapper"] div[data-testid="stHorizontalBlock"] > div {
-                min-width: 66px !important;
-                flex: 1 0 66px !important;
+            [data-testid="stVerticalBlockBorderWrapper"]:has(.mj-slide-marker) [data-testid="stHorizontalBlock"] > div {
+                flex: 0 0 80px !important;
+                width: 80px !important;
+                min-width: 80px !important;
             }
-            [data-testid="stVerticalBlockBorderWrapper"] div[data-testid="stHorizontalBlock"] button {
-                min-height: 3.55rem !important;
-                padding: 0.2rem 0.1rem !important;
+            [data-testid="stVerticalBlockBorderWrapper"]:has(.mj-slide-marker) button {
+                min-height: 3.65rem !important;
+                padding: 0.25rem 0.15rem !important;
                 border-radius: 10px !important;
             }
-            [data-testid="stVerticalBlockBorderWrapper"] div[data-testid="stHorizontalBlock"] button p {
-                font-size: 0.90rem !important;
+            [data-testid="stVerticalBlockBorderWrapper"]:has(.mj-slide-marker) button p {
+                font-size: 0.96rem !important;
                 font-weight: 700 !important;
                 line-height: 1.1 !important;
                 white-space: nowrap !important;
                 margin: 0 !important;
+            }
+            .mj-legend-bar {
+                display: flex;
+                flex-wrap: wrap;
+                justify-content: space-between;
+                gap: 0.35rem 0.75rem;
+                font-size: 0.78rem;
+                line-height: 1.3;
+                padding: 0.45rem 0.65rem;
+                margin-top: 0.3rem;
+                border-radius: 10px;
+                border: 1px solid rgba(128, 128, 128, 0.25);
+                background: rgba(128, 128, 128, 0.08);
             }
             </style>
             """,
@@ -337,29 +356,42 @@ def _inject_mahjong_style(slide_mode: bool) -> None:
             <style>
             .block-container {
                 max-width: 100% !important;
-                padding-left: 0.4rem !important;
-                padding-right: 0.4rem !important;
+                padding-left: 0.35rem !important;
+                padding-right: 0.35rem !important;
             }
-            div[data-testid="stHorizontalBlock"] {
+            [data-testid="stHorizontalBlock"] {
                 gap: 0.18rem !important;
                 flex-wrap: nowrap !important;
             }
-            div[data-testid="stHorizontalBlock"] > div {
+            [data-testid="stHorizontalBlock"] > div {
                 min-width: 0 !important;
                 flex: 1 1 0 !important;
             }
-            div[data-testid="stHorizontalBlock"] button {
+            [data-testid="stHorizontalBlock"] button {
                 min-height: 3.35rem !important;
                 padding: 0.15rem 0.05rem !important;
                 border-radius: 10px !important;
             }
-            div[data-testid="stHorizontalBlock"] button p {
+            [data-testid="stHorizontalBlock"] button p {
                 font-size: 0.78rem !important;
                 font-weight: 700 !important;
                 line-height: 1.1 !important;
                 white-space: nowrap !important;
                 letter-spacing: -0.02em !important;
                 margin: 0 !important;
+            }
+            .mj-legend-bar {
+                display: flex;
+                flex-wrap: wrap;
+                justify-content: space-between;
+                gap: 0.35rem 0.75rem;
+                font-size: 0.78rem;
+                line-height: 1.3;
+                padding: 0.45rem 0.65rem;
+                margin-top: 0.3rem;
+                border-radius: 10px;
+                border: 1px solid rgba(128, 128, 128, 0.25);
+                background: rgba(128, 128, 128, 0.08);
             }
             </style>
             """,
@@ -429,9 +461,8 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
         st.caption(
             f"Selected: **{selected_tile['sym']} {selected_tile['name']}** — tap its exact match."
         )
-    else:
-        view_hint = "↔️ Slide board to pan · " if slide_mode else ""
-        st.caption(f"{view_hint}Bright = Free · Dimmed = Blocked · ▫ = Layer 2 · ▲ = Layer 3")
+    elif slide_mode:
+        st.caption("↔️ Slide left/right or ↕️ scroll inside the board to pan.")
 
     top_cell: dict[tuple[int, int], dict] = {}
     for t in active:
@@ -443,6 +474,8 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
     clicked_id: int | None = None
 
     with st.container(border=True):
+        if slide_mode:
+            st.markdown('<div class="mj-slide-marker" style="display:none;"></div>', unsafe_allow_html=True)
         for r in range(GRID_ROWS):
             cols = st.columns(GRID_COLS)
             for c in range(GRID_COLS):
@@ -473,6 +506,19 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
                     ):
                         clicked_id = tid
 
+    l2 = sum(1 for t in active if t["layer"] == 2)
+    l1 = sum(1 for t in active if t["layer"] == 1)
+    l0 = sum(1 for t in active if t["layer"] == 0)
+    st.markdown(
+        f"""
+        <div class="mj-legend-bar">
+            <span><strong>Bright</strong> = Free · <strong>Dim</strong> = Blocked</span>
+            <span><strong>▲</strong> L3: {l2} · <strong>▫</strong> L2: {l1} · <strong>Base</strong> L1: {l0}</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
     if clicked_id is not None:
         clicked_tile = next((t for t in active if t["id"] == clicked_id), None)
         if clicked_tile and clicked_tile["id"] in free_ids:
@@ -496,16 +542,6 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
                     game["selected_id"] = clicked_id
                     game["hint_ids"] = []
             st.rerun()
-
-    with st.expander("🔍 Layer Breakdown"):
-        l2 = sum(1 for t in active if t["layer"] == 2)
-        l1 = sum(1 for t in active if t["layer"] == 1)
-        l0 = sum(1 for t in active if t["layer"] == 0)
-        st.markdown(
-            f"- **▲ Layer 3 (Top):** {l2} tiles\n"
-            f"- **▫ Layer 2 (Middle):** {l1} tiles\n"
-            f"- **Base (Layer 1):** {l0} tiles"
-        )
 
 
 def render_solo_mahjong(player: str, data: dict) -> None:
