@@ -82,25 +82,21 @@ def drop_disc(board: list[list[int]], col: int, color: int) -> tuple[list[list[i
 
 def check_winner(board: list[list[int]], color: int) -> bool:
     """Check horizontal, vertical, and both diagonal 4-in-a-row lines for `color`."""
-    # Horizontal
     for r in range(ROWS):
         for c in range(COLS - 3):
             if all(board[r][c + i] == color for i in range(4)):
                 return True
 
-    # Vertical
     for r in range(ROWS - 3):
         for c in range(COLS):
             if all(board[r + i][c] == color for i in range(4)):
                 return True
 
-    # Diagonal down-right
     for r in range(ROWS - 3):
         for c in range(COLS - 3):
             if all(board[r + i][c + i] == color for i in range(4)):
                 return True
 
-    # Diagonal up-right
     for r in range(3, ROWS):
         for c in range(COLS - 3):
             if all(board[r - i][c + i] == color for i in range(4)):
@@ -195,21 +191,21 @@ def _minimax(
             if alpha >= beta:
                 break
         return random.choice(best_cols), best_val
-    else:
-        best_val = float("inf")
-        best_cols = [valid[0]]
-        for col in valid:
-            next_b, _ = drop_disc(board, col, opp_color)
-            _, val = _minimax(next_b, depth - 1, alpha, beta, True, bot_color, opp_color)
-            if val < best_val:
-                best_val = val
-                best_cols = [col]
-            elif val == best_val:
-                best_cols.append(col)
-            beta = min(beta, best_val)
-            if alpha >= beta:
-                break
-        return random.choice(best_cols), best_val
+
+    best_val = float("inf")
+    best_cols = [valid[0]]
+    for col in valid:
+        next_b, _ = drop_disc(board, col, opp_color)
+        _, val = _minimax(next_b, depth - 1, alpha, beta, True, bot_color, opp_color)
+        if val < best_val:
+            best_val = val
+            best_cols = [col]
+        elif val == best_val:
+            best_cols.append(col)
+        beta = min(beta, best_val)
+        if alpha >= beta:
+            break
+    return random.choice(best_cols), best_val
 
 
 def choose_bot_col(board: list[list[int]], bot_color: int, difficulty: str = "Casual") -> int | None:
@@ -219,13 +215,11 @@ def choose_bot_col(board: list[list[int]], bot_color: int, difficulty: str = "Ca
     opp_color = RED if bot_color == YELLOW else YELLOW
     profile = BOT_PROFILES.get(difficulty, BOT_PROFILES["Casual"])
 
-    # Always take an immediate winning drop
     for col in valid:
         test_b, _ = drop_disc(board, col, bot_color)
         if check_winner(test_b, bot_color):
             return col
 
-    # Check immediate blocks, with a small human-like chance to miss on lower difficulties
     blocking_cols = []
     for col in valid:
         test_b, _ = drop_disc(board, col, opp_color)
@@ -235,7 +229,6 @@ def choose_bot_col(board: list[list[int]], bot_color: int, difficulty: str = "Ca
     if blocking_cols and random.random() >= profile["miss_block_chance"]:
         return random.choice(blocking_cols)
 
-    # Score every valid move at the profile's lookahead depth
     scored_moves: list[tuple[float, int]] = []
     for col in valid:
         next_b, _ = drop_disc(board, col, bot_color)
@@ -252,8 +245,11 @@ def choose_bot_col(board: list[list[int]], bot_color: int, difficulty: str = "Ca
 
     scored_moves.sort(key=lambda pair: pair[0], reverse=True)
 
-    # Occasionally pick among the top 2–3 moves instead of always min-maxing to perfection
-    if profile["suboptimal_chance"] > 0 and len(scored_moves) > 1 and random.random() < profile["suboptimal_chance"]:
+    if (
+        profile["suboptimal_chance"] > 0
+        and len(scored_moves) > 1
+        and random.random() < profile["suboptimal_chance"]
+    ):
         pool = [col for _, col in scored_moves[: min(3, len(scored_moves))]]
         return random.choice(pool)
 
@@ -294,20 +290,15 @@ def _inject_c4_style() -> None:
     st.markdown(
         """
         <style>
-        .c4-stage {
-            min-height: calc(100svh - 16rem);
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            width: 100%;
-            max-width: 440px;
-            margin: 0 auto 1.25rem auto;
-            gap: 0.35rem;
+        .c4-top-spacer {
+            height: clamp(0.75rem, 6svh, 3.5rem);
         }
         .c4-board-wrap {
             width: 100%;
-            margin: 0 auto;
+            max-width: 440px;
+            margin: 0.35rem auto 1.25rem auto;
+            display: flex;
+            justify-content: center;
         }
         .c4-board {
             display: grid;
@@ -318,13 +309,6 @@ def _inject_c4_style() -> None:
             padding: 0.45rem;
             width: 100%;
             box-sizing: border-box;
-        }
-        div[data-testid="stHorizontalBlock"]:has(button[class*="c4-drop-marker"]),
-        div[data-testid="stHorizontalBlock"]:has([data-testid*="c4_drop_"]) {
-            max-width: 440px !important;
-            width: 100% !important;
-            margin-left: auto !important;
-            margin-right: auto !important;
         }
         </style>
         """,
@@ -343,7 +327,7 @@ def _render_board_and_controls(
     chosen_col: int | None = None
     valid = set(get_valid_cols(board)) if can_play else set()
 
-    st.markdown("<div class='c4-stage'>", unsafe_allow_html=True)
+    st.markdown("<div class='c4-top-spacer'></div>", unsafe_allow_html=True)
 
     drop_cols = st.columns(COLS)
     for c in range(COLS):
@@ -385,7 +369,7 @@ def _render_board_and_controls(
     st.markdown(
         "<div class='c4-board-wrap'><div class='c4-board'>"
         + "".join(cells_html)
-        + "</div></div></div>",
+        + "</div></div>",
         unsafe_allow_html=True,
     )
     return chosen_col
