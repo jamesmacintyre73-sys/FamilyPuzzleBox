@@ -53,21 +53,19 @@ DIFFICULTY_LABELS = {
 }
 
 CLUE_TARGETS = {
-    DIFF_EASY: 23,
-    DIFF_MEDIUM: 19,
-    DIFF_HARD: 16,
+    DIFF_EASY: 20,
+    DIFF_MEDIUM: 17,
+    DIFF_HARD: 14,
 }
 
 
 def generate_solved_board(seed: int) -> list[list[int]]:
-    """Generate a valid 6x6 Sudoku solution using band/stack permutations."""
     rng = random.Random(seed)
     base = [
         [(r * BOX_COLS + r // BOX_ROWS + c) % SIZE + 1 for c in range(SIZE)]
         for r in range(SIZE)
     ]
 
-    # Shuffle rows within each 2-row band, then shuffle bands
     rows: list[int] = []
     bands = [0, 2, 4]
     rng.shuffle(bands)
@@ -76,7 +74,6 @@ def generate_solved_board(seed: int) -> list[list[int]]:
         rng.shuffle(band_rows)
         rows.extend(band_rows)
 
-    # Shuffle columns within each 3-col stack, then shuffle stacks
     cols: list[int] = []
     stacks = [0, 3]
     rng.shuffle(stacks)
@@ -85,19 +82,14 @@ def generate_solved_board(seed: int) -> list[list[int]]:
         rng.shuffle(stack_cols)
         cols.extend(stack_cols)
 
-    # Relabel digits 1..6
     digits = list(range(1, SIZE + 1))
     rng.shuffle(digits)
     digit_map = {i + 1: digits[i] for i in range(SIZE)}
 
-    return [
-        [digit_map[base[r][c]] for c in cols]
-        for r in rows
-    ]
+    return [[digit_map[base[r][c]] for c in cols] for r in rows]
 
 
 def generate_puzzle(seed: int, difficulty: str = DIFF_MEDIUM) -> tuple[list[list[int]], list[list[int]]]:
-    """Return (solution, puzzle) with symmetric clue removal."""
     solution = generate_solved_board(seed)
     puzzle = [row[:] for row in solution]
 
@@ -125,7 +117,6 @@ def generate_puzzle(seed: int, difficulty: str = DIFF_MEDIUM) -> tuple[list[list
 
 
 def find_conflicts(board: list[list[int]]) -> set[tuple[int, int]]:
-    """Return coordinates of cells that duplicate a digit in row, col, or 2x3 box."""
     conflicts: set[tuple[int, int]] = set()
 
     for r in range(SIZE):
@@ -185,14 +176,14 @@ def _new_sudoku_state(seed: int | None = None, difficulty: str = DIFF_MEDIUM) ->
         "initial": [row[:] for row in puzzle],
         "board": [row[:] for row in puzzle],
         "given": given,
-        "notes": {},          # "r,c": [1, 2, ...]
+        "notes": {},
         "notes_mode": False,
-        "selected": None,     # [r, c]
-        "last_move": None,    # [r, c, val]
+        "selected": None,
+        "last_move": None,
         "hints_used": 0,
         "start_ts": time.time(),
         "end_ts": None,
-        "status": "playing",  # playing | solved
+        "status": "playing",
         "saved": False,
     }
 
@@ -216,13 +207,14 @@ def _inject_sudoku_style() -> None:
         }
         div[data-testid="stHorizontalBlock"] button {
             min-height: 2.85rem !important;
-            padding: 0.15rem 0.05rem !important;
+            padding: 0.15rem 0.08rem !important;
             border-radius: 8px !important;
         }
         div[data-testid="stHorizontalBlock"] button p {
-            font-size: 0.95rem !important;
+            font-size: 0.88rem !important;
             font-weight: 700 !important;
             line-height: 1.05 !important;
+            white-space: nowrap !important;
             margin: 0 !important;
         }
         </style>
@@ -254,7 +246,6 @@ def _render_sudoku_board_ui(game: dict, key_prefix: str) -> None:
         )
         return
 
-    # Status / last-move callout
     if game.get("last_move"):
         lr, lc, lval = game["last_move"]
         val_txt = "erased" if lval == 0 else f"set **{lval}**"
@@ -262,24 +253,19 @@ def _render_sudoku_board_ui(game: dict, key_prefix: str) -> None:
     else:
         st.caption("Tap a cell, then tap **1–6** below. Rows, cols & 2×3 boxes need 1–6.")
 
-    # Grid (6x6)
     selected = tuple(game["selected"]) if game.get("selected") else None
     for r in range(SIZE):
         if r in (2, 4):
             st.markdown("<div style='height:0.35rem;'></div>", unsafe_allow_html=True)
         cols = st.columns(SIZE)
         for c in range(SIZE):
-            if c == 3:
-                pass
             val = board[r][c]
             is_given = given[r][c]
             is_sel = selected == (r, c)
             is_conflict = (r, c) in conflicts
 
             if val != 0:
-                label = f"[{val}]" if is_given else ("!" if is_conflict and False else f"{val}")
-                if is_conflict and not is_given:
-                    label = f"{val}!"
+                label = f"[{val}]" if is_given else (f"{val}!" if is_conflict else f"{val}")
             else:
                 n_list = notes.get(f"{r},{c}", [])
                 label = "".join(str(x) for x in n_list[:3]) if n_list else "·"
@@ -294,7 +280,6 @@ def _render_sudoku_board_ui(game: dict, key_prefix: str) -> None:
                 game["selected"] = [r, c]
                 st.rerun()
 
-    # Keypad + Notes toggle + Hint + Reset
     notes_mode = bool(game.get("notes_mode", False))
     k_cols = st.columns(7)
     for n in range(1, SIZE + 1):
@@ -330,8 +315,13 @@ def _render_sudoku_board_ui(game: dict, key_prefix: str) -> None:
                 st.rerun()
 
     a1, a2, a3 = st.columns(3)
-    notes_label = "✏️ Notes: ON" if notes_mode else "✏️ Notes: OFF"
-    if a1.button(notes_label, key=f"{key_prefix}_notes_btn", use_container_width=True):
+    notes_label = "✏️ Notes On" if notes_mode else "✏️ Notes"
+    if a1.button(
+        notes_label,
+        key=f"{key_prefix}_notes_btn",
+        type="primary" if notes_mode else "secondary",
+        use_container_width=True,
+    ):
         game["notes_mode"] = not notes_mode
         st.rerun()
 
@@ -343,10 +333,11 @@ def _render_sudoku_board_ui(game: dict, key_prefix: str) -> None:
             if not given[r][c] and board[r][c] != game["solution"][r][c]
         ]
         if candidates:
-            hr, hc = game["selected"] if (
-                game.get("selected")
-                and tuple(game["selected"]) in candidates
-            ) else random.choice(candidates)
+            hr, hc = (
+                tuple(game["selected"])
+                if (game.get("selected") and tuple(game["selected"]) in candidates)
+                else random.choice(candidates)
+            )
             sol_val = game["solution"][hr][hc]
             board[hr][hc] = sol_val
             given[hr][hc] = True
@@ -395,6 +386,7 @@ def render_solo_sudoku(player: str, data: dict) -> None:
             st.rerun()
 
     game = st.session_state[game_key]
+    st.session_state[diff_key] = game.get("difficulty", diff_choice)
 
     top_l, top_r = st.columns(2)
     top_l.caption(f"Deal **#{game['seed']}** · {DIFFICULTY_LABELS[game.get('difficulty', DIFF_EASY)]}")
@@ -432,16 +424,17 @@ def render_race_sudoku(player: str, data: dict) -> None:
 
     incoming = [
         c for c in challenges
-        if c["opponent"] == player and c["status"] == "pending_opponent"
+        if c.get("opponent") == player and c.get("status") == "pending_opponent"
     ]
     if incoming:
         st.markdown("**⚔️ Incoming Sudoku Races**")
         for ch in incoming:
             diff = ch.get("difficulty", DIFF_MEDIUM)
+            c_secs = ch.get("creator_seconds", 0.0)
             c_l, c_r = st.columns([2, 1])
             c_l.markdown(
                 f"From **{ch['creator']}** · {DIFFICULTY_LABELS.get(diff, diff)} · "
-                f"Deal **#{ch['seed']}** ({_format_duration(ch['creator_seconds'])})"
+                f"Deal **#{ch['seed']}** ({_format_duration(c_secs)})"
             )
             if c_r.button("Race!", key=f"sdk_accept_{ch['id']}", type="primary", use_container_width=True):
                 board_key = f"sdk_ch_board_{ch['id']}_{player}"
@@ -452,10 +445,10 @@ def render_race_sudoku(player: str, data: dict) -> None:
 
     active_ch_id = st.session_state.get(f"sdk_active_ch_{player}")
     if active_ch_id:
-        ch = next((c for c in challenges if c["id"] == active_ch_id), None)
+        ch = next((c for c in challenges if c.get("id") == active_ch_id), None)
         if ch:
-            role = "creator" if ch["creator"] == player else "opponent"
-            other = ch["opponent"] if role == "creator" else ch["creator"]
+            role = "creator" if ch.get("creator") == player else "opponent"
+            other = ch.get("opponent") if role == "creator" else ch.get("creator")
             diff = ch.get("difficulty", DIFF_MEDIUM)
             st.markdown(
                 f"**⚔️ Seeded Race vs {other} · Deal #{ch['seed']}** "
@@ -473,7 +466,7 @@ def render_race_sudoku(player: str, data: dict) -> None:
                 elapsed = round((game["end_ts"] or time.time()) - game["start_ts"], 1)
                 latest_data = load_data()
                 latest_ch = next(
-                    (c for c in latest_data.get("sudoku_challenges", []) if c["id"] == ch["id"]),
+                    (c for c in latest_data.get("sudoku_challenges", []) if c.get("id") == ch["id"]),
                     None,
                 )
                 if latest_ch is not None:
@@ -492,8 +485,9 @@ def render_race_sudoku(player: str, data: dict) -> None:
                         latest_ch["status"] = "completed"
 
                         penalty = 0 if diff == DIFF_EASY else (15 if diff == DIFF_HARD else 8)
-                        c_adj = latest_ch["creator_seconds"] + latest_ch.get("creator_hints", 0) * penalty
-                        o_adj = latest_ch["opponent_seconds"] + latest_ch.get("opponent_hints", 0) * penalty
+                        c_secs = latest_ch.get("creator_seconds", elapsed)
+                        c_adj = c_secs + latest_ch.get("creator_hints", 0) * penalty
+                        o_adj = elapsed + latest_ch.get("opponent_hints", 0) * penalty
                         creator_won = c_adj <= o_adj
 
                         latest_data.setdefault("results", []).extend(
@@ -505,7 +499,7 @@ def render_race_sudoku(player: str, data: dict) -> None:
                                     "player": latest_ch["creator"],
                                     "opponent": latest_ch["opponent"],
                                     "won": creator_won,
-                                    "seconds": latest_ch["creator_seconds"],
+                                    "seconds": c_secs,
                                     "date": str(date.today()),
                                 },
                                 {
@@ -515,7 +509,7 @@ def render_race_sudoku(player: str, data: dict) -> None:
                                     "player": latest_ch["opponent"],
                                     "opponent": latest_ch["creator"],
                                     "won": not creator_won,
-                                    "seconds": latest_ch["opponent_seconds"],
+                                    "seconds": elapsed,
                                     "date": str(date.today()),
                                 },
                             ]
@@ -527,19 +521,19 @@ def render_race_sudoku(player: str, data: dict) -> None:
                         winner_name = latest_ch["creator"] if creator_won else latest_ch["opponent"]
                         st.success(
                             f"🏆 **{winner_name}** wins! "
-                            f"({latest_ch['creator']}: {_format_duration(latest_ch['creator_seconds'])} vs "
-                            f"{latest_ch['opponent']}: {_format_duration(latest_ch['opponent_seconds'])})"
+                            f"({latest_ch['creator']}: {_format_duration(c_secs)} vs "
+                            f"{latest_ch['opponent']}: {_format_duration(elapsed)})"
                         )
 
             if st.button("Close Race Board", key=f"sdk_close_ch_{player}", use_container_width=True):
                 latest_data = load_data()
                 latest_ch = next(
-                    (c for c in latest_data.get("sudoku_challenges", []) if c["id"] == ch["id"]),
+                    (c for c in latest_data.get("sudoku_challenges", []) if c.get("id") == ch["id"]),
                     None,
                 )
                 if latest_ch is not None and latest_ch.get("status") == "creating":
                     latest_data["sudoku_challenges"] = [
-                        c for c in latest_data["sudoku_challenges"] if c["id"] != ch["id"]
+                        c for c in latest_data["sudoku_challenges"] if c.get("id") != ch["id"]
                     ]
                     save_data(latest_data)
                     data.clear()
@@ -635,7 +629,7 @@ def render_sudoku(player: str | None = None) -> None:
 
     pending_count = sum(
         1 for c in data.get("sudoku_challenges", [])
-        if c["opponent"] == player and c["status"] == "pending_opponent"
+        if c.get("opponent") == player and c.get("status") == "pending_opponent"
     )
     badge = f" ({pending_count})" if pending_count else ""
 
