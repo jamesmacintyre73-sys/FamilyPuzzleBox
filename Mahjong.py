@@ -275,6 +275,7 @@ def _new_game_state(seed: int | None = None, difficulty: str = DIFF_MEDIUM) -> d
         "tiles": generate_solvable_board(seed),
         "selected_id": None,
         "hint_ids": [],
+        "last_match": None,
         "hints_used": 0,
         "shuffles_used": 0,
         "start_ts": time.time(),
@@ -461,6 +462,9 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
         st.caption(
             f"Selected: **{selected_tile['sym']} {selected_tile['name']}** — tap its exact match."
         )
+    elif game.get("last_match"):
+        lm = game["last_match"]
+        st.caption(f"Cleared **{lm['sym']} {lm['name']}** · {'↔️ slide or ↕️ scroll board' if slide_mode else 'tap matching pairs'}")
     elif slide_mode:
         st.caption("↔️ Slide left/right or ↕️ scroll inside the board to pan.")
 
@@ -532,6 +536,7 @@ def _render_board_ui(game: dict, key_prefix: str) -> None:
                 if first_tile and tiles_match(first_tile, clicked_tile):
                     first_tile["removed"] = True
                     clicked_tile["removed"] = True
+                    game["last_match"] = {"sym": clicked_tile["sym"], "name": clicked_tile["name"]}
                     game["selected_id"] = None
                     game["hint_ids"] = []
                     if all(t["removed"] for t in tiles):
@@ -615,6 +620,8 @@ def render_challenge_mahjong(player: str, data: dict) -> None:
                 f"Deal **#{ch['seed']}** ({_format_duration(ch['creator_seconds'])})"
             )
             if c_r.button("Race!", key=f"mj_accept_{ch['id']}", type="primary", use_container_width=True):
+                board_key = f"mj_ch_board_{ch['id']}_{player}"
+                st.session_state.pop(board_key, None)
                 st.session_state[f"mj_active_ch_{player}"] = ch["id"]
                 st.rerun()
         st.divider()
@@ -707,12 +714,25 @@ def render_challenge_mahjong(player: str, data: dict) -> None:
                         )
 
             if st.button("Close Race Board", key=f"mj_close_ch_{player}", use_container_width=True):
+                latest_data = load_data()
+                latest_ch = next(
+                    (c for c in latest_data.get("mahjong_challenges", []) if c["id"] == ch["id"]),
+                    None,
+                )
+                if latest_ch is not None and latest_ch.get("status") == "creating":
+                    latest_data["mahjong_challenges"] = [
+                        c for c in latest_data["mahjong_challenges"] if c["id"] != ch["id"]
+                    ]
+                    save_data(latest_data)
+                    data.clear()
+                    data.update(latest_data)
+                st.session_state.pop(board_key, None)
                 st.session_state.pop(f"mj_active_ch_{player}", None)
                 st.rerun()
             return
 
     st.markdown("**➕ Challenge Someone to the Same Deal**")
-    other_players = sorted([p for p in data["players"] if p != player])
+    other_players = sorted([p for p in data.get("players", {}) if p != player])
     if not other_players:
         st.info("Once another player joins, you can race them on the exact same tile deal.")
     else:
@@ -744,6 +764,8 @@ def render_challenge_mahjong(player: str, data: dict) -> None:
             save_data(latest_data)
             data.clear()
             data.update(latest_data)
+            board_key = f"mj_ch_board_{new_ch['id']}_{player}"
+            st.session_state.pop(board_key, None)
             st.session_state[f"mj_active_ch_{player}"] = new_ch["id"]
             st.rerun()
 
@@ -769,17 +791,23 @@ def render_mahjong_leaderboard(player: str, data: dict | None = None) -> None:
             if stats[p]["BestSec"] is None or sec < stats[p]["BestSec"]:
                 stats[p]["BestSec"] = sec
 
-    table = []
+    entries = []
     for p, s in stats.items():
-        table.append(
-            {
-                "Player": p,
-                "Clears": s["Clears"],
-                "Race Wins": s["Race Wins"],
-                "Best Time": _format_duration(s["BestSec"]) if s["BestSec"] is not None else "—",
-            }
+        best_sec = s["BestSec"]
+        entries.append(
+            (
+                -s["Clears"],
+                best_sec if best_sec is not None else float("inf"),
+                {
+                    "Player": p,
+                    "Clears": s["Clears"],
+                    "Race Wins": s["Race Wins"],
+                    "Best Time": _format_duration(best_sec) if best_sec is not None else "—",
+                },
+            )
         )
-    table.sort(key=lambda x: (-x["Clears"], x["Best Time"]))
+    entries.sort(key=lambda item: (item[0], item[1]))
+    table = [item[2] for item in entries]
     st.dataframe(table, use_container_width=True, hide_index=True)
 
 
