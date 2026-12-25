@@ -9,6 +9,7 @@ from LightsOut import render_lights_out
 from Othello import render_othello
 from ConnectFour import render_connect4
 from Mahjong import render_mahjong
+from Sudoku import render_sudoku
 
 try:
     from storage import load_data, save_data
@@ -20,6 +21,7 @@ except ImportError:
         "othello_matches": [],
         "connect4_matches": [],
         "mahjong_challenges": [],
+        "sudoku_challenges": [],
         "results": [],
     }
 
@@ -53,6 +55,7 @@ PUZZLES = [
     {"id": "othello", "title": "⚫ Othello", "subtitle": "Flip 8×8 discs", "ready": True},
     {"id": "connect4", "title": "🔴 Connect Four", "subtitle": "Drop 4-in-a-row", "ready": True},
     {"id": "mahjong", "title": "🀄 Mahjong", "subtitle": "Match 3D tiles", "ready": True},
+    {"id": "sudoku", "title": "🧩 Sudoku", "subtitle": "6×6 logic grid", "ready": True},
 ]
 
 GAME_BADGES = {
@@ -61,6 +64,7 @@ GAME_BADGES = {
     "othello": "⚫",
     "connect4": "🔴",
     "mahjong": "🀄",
+    "sudoku": "🧩",
 }
 
 
@@ -76,6 +80,9 @@ def clear_game_cache(player: str | None = None) -> None:
         "mj_solo",
         "mj_ch_board",
         "mj_active_ch",
+        "sdk_solo",
+        "sdk_ch_board",
+        "sdk_active_ch",
     )
     keys_to_remove = [
         k
@@ -94,6 +101,7 @@ def clear_game_cache(player: str | None = None) -> None:
                 "oth_solo",
                 "c4_solo",
                 "mj_solo",
+                "sdk_solo",
             )
         )
     ]
@@ -413,6 +421,7 @@ def main() -> None:
         "othello": "**⚫ Othello**",
         "connect4": "**🔴 Connect Four**",
         "mahjong": "**🀄 Mahjong**",
+        "sudoku": "**🧩 Sudoku**",
     }
     nav_left, nav_right = st.columns(2)
     if nav_left.button("← Games", key="back_to_games_btn", use_container_width=True):
@@ -433,6 +442,8 @@ def main() -> None:
         render_connect4(player=player)
     elif active_game == "mahjong":
         render_mahjong(player=player)
+    elif active_game == "sudoku":
+        render_sudoku(player=player)
 
 
 if __name__ == "__main__":
