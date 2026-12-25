@@ -291,12 +291,16 @@ def _inject_c4_style() -> None:
         """
         <style>
         .c4-top-spacer {
-            height: clamp(0.75rem, 6svh, 3.5rem);
+            height: 0.2rem;
+        }
+        div[data-testid="stMarkdownContainer"]:has(.c4-top-spacer),
+        div[data-testid="element-container"]:has(.c4-top-spacer) {
+            margin-bottom: -0.45rem !important;
         }
         .c4-board-wrap {
             width: 100%;
             max-width: 440px;
-            margin: 0.35rem auto 1.25rem auto;
+            margin: 0.25rem auto 1.25rem auto;
             display: flex;
             justify-content: center;
         }
