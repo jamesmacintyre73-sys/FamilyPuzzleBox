@@ -4,27 +4,38 @@ import random
 from datetime import date
 import streamlit as st
 
-DATA_FILE = "mastermind_data.json"
+try:
+    from storage import load_data, save_data
+except ImportError:
+    DATA_FILE = "mastermind_data.json"
+
+    def load_data() -> dict:
+        default = {
+            "players": {},
+            "challenges": [],
+            "othello_matches": [],
+            "connect4_matches": [],
+            "mahjong_challenges": [],
+            "results": [],
+        }
+        if not os.path.exists(DATA_FILE):
+            return default
+        try:
+            with open(DATA_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                return default
+            for key, val in default.items():
+                data.setdefault(key, json.loads(json.dumps(val)))
+            return data
+        except (json.JSONDecodeError, OSError):
+            return default
+
+    def save_data(data: dict) -> None:
+        with open(DATA_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+
 GRID_SIZE = 5
-
-
-def load_data() -> dict:
-    if not os.path.exists(DATA_FILE):
-        return {"players": {}, "challenges": [], "results": []}
-    try:
-        with open(DATA_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        data.setdefault("players", {})
-        data.setdefault("challenges", [])
-        data.setdefault("results", [])
-        return data
-    except (json.JSONDecodeError, OSError):
-        return {"players": {}, "challenges": [], "results": []}
-
-
-def save_data(data: dict) -> None:
-    with open(DATA_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
 
 
 def _neighbors(r: int, c: int) -> list[tuple[int, int]]:
@@ -69,6 +80,7 @@ def _new_game_state() -> dict:
         "initial": [row[:] for row in start],
         "board": [row[:] for row in start],
         "moves": 0,
+        "last_move": None,
         "won": False,
         "saved": False,
     }
@@ -76,14 +88,14 @@ def _new_game_state() -> dict:
 
 def render_lights_out_leaderboard(player: str, data: dict) -> None:
     st.markdown("**🏆 Lights Out Leaderboard**")
-    lo_rows = [r for r in data["results"] if r.get("game") == "lights_out" and r.get("won")]
+    lo_rows = [r for r in data.get("results", []) if r.get("game") == "lights_out" and r.get("won")]
     if not lo_rows:
         st.caption("No Lights Out boards cleared yet.")
         return
 
     stats: dict[str, dict] = {}
     for r in lo_rows:
-        p = r["player"]
+        p = r.get("player") or player
         stats.setdefault(p, {"Wins": 0, "Best Moves": None, "Total Moves": 0})
         stats[p]["Wins"] += 1
         m = r.get("moves", 0)
@@ -127,7 +139,14 @@ def render_lights_out(player: str | None = None) -> None:
             st.session_state[game_key] = _new_game_state()
             st.rerun()
 
-        st.caption("Tap any square to flip it + up/down/left/right neighbors. Turn all 🟡 off!")
+        if game.get("last_move"):
+            lr, lc = game["last_move"]
+            st.caption(
+                f"Last toggle: **R{lr + 1}, C{lc + 1}** · "
+                "Tap any square to flip it + neighbors. Turn all 🟡 off!"
+            )
+        else:
+            st.caption("Tap any square to flip it + up/down/left/right neighbors. Turn all 🟡 off!")
 
         if game["won"]:
             st.success(f"🎉 All lights out in **{game['moves']}** moves!")
@@ -139,18 +158,21 @@ def render_lights_out(player: str | None = None) -> None:
                 cols = st.columns(GRID_SIZE)
                 for c in range(GRID_SIZE):
                     lit = game["board"][r][c]
-                    icon = "🟡" if lit else "⬛"
+                    is_last = game.get("last_move") == (r, c)
+                    icon = ("✨" if is_last else "🟡") if lit else ("🔹" if is_last else "⬛")
                     if cols[c].button(
                         icon,
                         key=f"lo_cell_{player}_{r}_{c}",
                         use_container_width=True,
                     ):
                         game["board"] = apply_toggle(game["board"], r, c)
+                        game["last_move"] = (r, c)
                         game["moves"] += 1
                         if is_board_cleared(game["board"]) and not game["won"]:
                             game["won"] = True
                             if not game["saved"]:
-                                data["results"].append(
+                                latest_data = load_data()
+                                latest_data.setdefault("results", []).append(
                                     {
                                         "game": "lights_out",
                                         "mode": "solo",
@@ -160,13 +182,15 @@ def render_lights_out(player: str | None = None) -> None:
                                         "date": str(date.today()),
                                     }
                                 )
-                                save_data(data)
+                                save_data(latest_data)
                                 game["saved"] = True
+                                data = latest_data
                         st.rerun()
 
         if st.button("↩ Reset This Board", key=f"lo_reset_{player}", use_container_width=True):
             game["board"] = [row[:] for row in game["initial"]]
             game["moves"] = 0
+            game["last_move"] = None
             game["won"] = False
             game["saved"] = False
             st.rerun()
