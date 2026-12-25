@@ -128,13 +128,13 @@ def count_discs(board: list[list[int]]) -> tuple[int, int]:
 def choose_bot_move(
     board: list[list[int]],
     color: int,
-    difficulty: str = DIFF_MEDIUM,
+    difficulty: str = DIFF_EASY,
 ) -> tuple[int, int] | None:
     valid = get_valid_moves(board, color)
     if not valid:
         return None
 
-    cfg = BOT_PROFILES.get(difficulty, BOT_PROFILES[DIFF_MEDIUM])
+    cfg = BOT_PROFILES.get(difficulty, BOT_PROFILES[DIFF_EASY])
     rng = random.Random()
 
     moves = list(valid.items())
@@ -161,12 +161,14 @@ def choose_bot_move(
     return rng.choice(near_best)
 
 
-def _new_solo_state(difficulty: str = DIFF_MEDIUM) -> dict:
+def _new_solo_state(difficulty: str = DIFF_EASY) -> dict:
     return {
         "board": new_board(),
         "turn": BLACK,
         "difficulty": difficulty,
         "status": "playing",
+        "last_move": None,
+        "last_actor": None,
         "note": "Your turn (⚫). Tap any 🔸 square.",
         "saved": False,
     }
@@ -177,6 +179,7 @@ def _render_board_grid(
     valid_coords: set[tuple[int, int]],
     can_click: bool,
     key_prefix: str,
+    last_move: tuple[int, int] | None = None,
 ) -> tuple[int, int] | None:
     clicked: tuple[int, int] | None = None
     for r in range(BOARD_SIZE):
@@ -200,12 +203,27 @@ def _render_board_grid(
                 disabled=not is_valid,
             ):
                 clicked = (r, c)
+
+    if last_move is not None:
+        lr, lc = last_move
+        if 0 <= lr < BOARD_SIZE and 0 <= lc < BOARD_SIZE:
+            disc = "⚫" if board[lr][lc] == BLACK else "⚪" if board[lr][lc] == WHITE else ""
+            if disc:
+                st.markdown(
+                    f"<div style='display:flex; align-items:center; gap:0.5rem; margin-top:0.35rem; font-size:0.9rem;'>"
+                    f"<span style='display:inline-flex; align-items:center; justify-content:center; "
+                    f"width:1.6rem; height:1.6rem; border-radius:50%; border:2px solid #facc15; "
+                    f"background:rgba(255,255,255,0.16); box-shadow:0 0 8px rgba(250,204,21,0.85);'>{disc}</span>"
+                    f"<span>Last move: <strong>R{lr + 1}, C{lc + 1}</strong></span>"
+                    f"</div>",
+                    unsafe_allow_html=True,
+                )
     return clicked
 
 
 def render_solo_othello(player: str, data: dict) -> None:
     diff_key = f"oth_solo_diff_{player}"
-    selected_diff = st.session_state.get(diff_key, DIFF_MEDIUM)
+    selected_diff = st.session_state.get(diff_key, DIFF_EASY)
 
     diff_choice = st.radio(
         "Difficulty",
@@ -236,7 +254,7 @@ def render_solo_othello(player: str, data: dict) -> None:
         st.rerun()
 
     if game["status"] == "finished":
-        diff_label = DIFFICULTY_LABELS.get(game.get("difficulty", DIFF_MEDIUM), DIFF_MEDIUM)
+        diff_label = DIFFICULTY_LABELS.get(game.get("difficulty", DIFF_EASY), DIFF_EASY)
         if black_cnt > white_cnt:
             st.success(f"🎉 You won **{black_cnt} – {white_cnt}** ({diff_label})!")
         elif white_cnt > black_cnt:
@@ -244,20 +262,29 @@ def render_solo_othello(player: str, data: dict) -> None:
         else:
             st.info(f"Tie game **{black_cnt} – {white_cnt}** ({diff_label})!")
     else:
-        st.caption(game["note"])
+        actor = "Bot" if game.get("last_actor") == "bot" else "You"
+        if game.get("last_move"):
+            lr, lc = game["last_move"]
+            st.caption(f"{actor} placed on **R{lr + 1}, C{lc + 1}** · {game['note']}")
+        else:
+            st.caption(game["note"])
 
     valid_black = get_valid_moves(board, BLACK) if game["status"] == "playing" else {}
+    last_move = tuple(game["last_move"]) if game.get("last_move") else None
     move = _render_board_grid(
         board=board,
         valid_coords=set(valid_black.keys()),
         can_click=(game["status"] == "playing" and game["turn"] == BLACK),
         key_prefix=f"oth_solo_cell_{player}",
+        last_move=last_move,
     )
 
     if move is not None:
         board = apply_move(board, move[0], move[1], BLACK)
+        game["last_move"] = (move[0], move[1])
+        game["last_actor"] = "player"
         note = ""
-        current_diff = game.get("difficulty", DIFF_MEDIUM)
+        current_diff = game.get("difficulty", DIFF_EASY)
 
         while True:
             b_moves = get_valid_moves(board, BLACK)
@@ -271,6 +298,8 @@ def render_solo_othello(player: str, data: dict) -> None:
             bot_pick = choose_bot_move(board, WHITE, difficulty=current_diff)
             if bot_pick is not None:
                 board = apply_move(board, bot_pick[0], bot_pick[1], WHITE)
+                game["last_move"] = (bot_pick[0], bot_pick[1])
+                game["last_actor"] = "bot"
             b_moves_after = get_valid_moves(board, BLACK)
             w_moves_after = get_valid_moves(board, WHITE)
             if not b_moves_after and not w_moves_after:
@@ -364,7 +393,6 @@ def render_match_othello(player: str, data: dict) -> None:
         elif st.session_state.get(sel_key) not in valid_ids:
             st.session_state[sel_key] = valid_ids[0]
 
-        # Only show the dropdown when playing against 2+ different opponents
         if len(opp_groups) > 1:
             selected_id = st.selectbox(
                 "Active match:",
@@ -411,11 +439,13 @@ def render_match_othello(player: str, data: dict) -> None:
                 st.caption("✅ All caught up!")
 
         valid_moves = get_valid_moves(board, my_color) if is_my_turn else {}
+        last_move = tuple(match["last_move"]) if match.get("last_move") else None
         move = _render_board_grid(
             board=board,
             valid_coords=set(valid_moves.keys()),
             can_click=is_my_turn,
             key_prefix=f"oth_m_{match['id']}_{player}",
+            last_move=last_move,
         )
 
         if move is not None and is_my_turn:
@@ -428,6 +458,7 @@ def render_match_othello(player: str, data: dict) -> None:
 
             board = apply_move(latest_match["board"], move[0], move[1], my_color)
             latest_match["board"] = board
+            latest_match["last_move"] = [move[0], move[1]]
 
             opp_player = latest_match["white"] if my_color == BLACK else latest_match["black"]
             opp_color = WHITE if my_color == BLACK else BLACK
@@ -528,6 +559,7 @@ def render_match_othello(player: str, data: dict) -> None:
                     "white": second_player,
                     "turn": first_player,
                     "board": new_board(),
+                    "last_move": None,
                     "status": "playing",
                     "created": str(date.today()),
                 }
