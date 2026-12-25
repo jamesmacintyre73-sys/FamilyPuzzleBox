@@ -290,15 +290,60 @@ def _new_solo_state(difficulty: str = "Casual") -> dict:
     }
 
 
+def _inject_c4_style() -> None:
+    st.markdown(
+        """
+        <style>
+        .c4-stage {
+            min-height: calc(100svh - 16rem);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+            max-width: 440px;
+            margin: 0 auto 1.25rem auto;
+            gap: 0.35rem;
+        }
+        .c4-board-wrap {
+            width: 100%;
+            margin: 0 auto;
+        }
+        .c4-board {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 0.2rem;
+            background: #1e3a8a;
+            border-radius: 10px;
+            padding: 0.45rem;
+            width: 100%;
+            box-sizing: border-box;
+        }
+        div[data-testid="stHorizontalBlock"]:has(button[class*="c4-drop-marker"]),
+        div[data-testid="stHorizontalBlock"]:has([data-testid*="c4_drop_"]) {
+            max-width: 440px !important;
+            width: 100% !important;
+            margin-left: auto !important;
+            margin-right: auto !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def _render_board_and_controls(
     board: list[list[int]],
     can_play: bool,
     key_prefix: str,
     last_move: tuple[int, int] | None = None,
 ) -> int | None:
-    """Render column drop buttons on top + aligned 6x7 CSS-grid board below."""
+    """Render column drop buttons on top + aligned 6x7 CSS-grid board centered below."""
+    _inject_c4_style()
     chosen_col: int | None = None
     valid = set(get_valid_cols(board)) if can_play else set()
+
+    st.markdown("<div class='c4-stage'>", unsafe_allow_html=True)
 
     drop_cols = st.columns(COLS)
     for c in range(COLS):
@@ -338,10 +383,9 @@ def _render_board_and_controls(
             )
 
     st.markdown(
-        "<div style='display:grid; grid-template-columns:repeat(7, 1fr); gap:0.2rem; "
-        "background:#1e3a8a; border-radius:10px; padding:0.45rem; margin-top:0.25rem;'>"
+        "<div class='c4-board-wrap'><div class='c4-board'>"
         + "".join(cells_html)
-        + "</div>",
+        + "</div></div></div>",
         unsafe_allow_html=True,
     )
     return chosen_col
@@ -376,11 +420,6 @@ def render_solo_connect4(player: str, data: dict) -> None:
     if selected_diff != st.session_state[diff_key]:
         st.session_state[diff_key] = selected_diff
         game["difficulty"] = selected_diff
-
-    if game.get("last_move"):
-        _, lc = game["last_move"]
-        actor = "Bot" if game.get("last_actor") == "bot" else "You"
-        st.caption(f"{actor} dropped in **column {lc + 1}** · {game.get('difficulty', 'Casual')} bot")
 
     if game["status"] == "finished":
         if game["winner"] == RED:
