@@ -231,18 +231,22 @@ def _new_solo_state() -> dict:
     starter = random.choice([RED, YELLOW])
     board = new_board()
     moves = 0
+    last_move = None
 
     if starter == YELLOW:
         bot_col = choose_bot_col(board, YELLOW)
         if bot_col is not None:
-            board, _ = drop_disc(board, bot_col, YELLOW)
+            board, bot_row = drop_disc(board, bot_col, YELLOW)
+            last_move = (bot_row, bot_col)
             moves = 1
 
     return {
         "mode": "bot",
         "starter": starter,
-        "turn": RED,
+        "turn": YELLOW if starter == YELLOW else RED,
         "board": board,
+        "last_move": last_move,
+        "last_actor": "bot" if last_move is not None else None,
         "status": "playing",
         "winner": None,
         "moves": moves,
@@ -254,6 +258,7 @@ def _render_board_and_controls(
     board: list[list[int]],
     can_play: bool,
     key_prefix: str,
+    last_move: tuple[int, int] | None = None,
 ) -> int | None:
     """Render column drop buttons on top + aligned 6x7 CSS-grid board below."""
     chosen_col: int | None = None
@@ -281,9 +286,19 @@ def _render_board_and_controls(
                 disc = "🟡"
             else:
                 disc = "⚫"
+
+            highlight = ""
+            if last_move == (r, c):
+                highlight = (
+                    "background:rgba(255,255,255,0.22); "
+                    "border:2px solid #facc15; "
+                    "border-radius:50%; "
+                    "box-shadow:0 0 8px rgba(250,204,21,0.85);"
+                )
+
             cells_html.append(
                 f"<div style='display:flex; align-items:center; justify-content:center; "
-                f"font-size:1.35rem; line-height:1; aspect-ratio:1/1;'>{disc}</div>"
+                f"font-size:1.35rem; line-height:1; aspect-ratio:1/1; {highlight}'>{disc}</div>"
             )
 
     st.markdown(
@@ -310,6 +325,11 @@ def render_solo_connect4(player: str, data: dict) -> None:
         st.session_state[state_key] = _new_solo_state()
         st.rerun()
 
+    if game.get("last_move"):
+        _, lc = game["last_move"]
+        actor = "Bot" if game.get("last_actor") == "bot" else "You"
+        st.caption(f"{actor} dropped in **column {lc + 1}**")
+
     if game["status"] == "finished":
         if game["winner"] == RED:
             st.success(f"🎉 You won in **{game['moves']}** drops!")
@@ -322,12 +342,16 @@ def render_solo_connect4(player: str, data: dict) -> None:
         board=board,
         can_play=(game["status"] == "playing"),
         key_prefix=f"c4_solo_{player}",
+        last_move=game.get("last_move"),
     )
 
     if col_pick is not None and game["status"] == "playing":
         board, row = drop_disc(board, col_pick, RED)
         if row is not None:
             game["moves"] += 1
+            game["last_move"] = (row, col_pick)
+            game["last_actor"] = "player"
+
             if check_winner(board, RED):
                 game["status"] = "finished"
                 game["winner"] = RED
@@ -337,8 +361,11 @@ def render_solo_connect4(player: str, data: dict) -> None:
             else:
                 bot_col = choose_bot_col(board, YELLOW)
                 if bot_col is not None:
-                    board, _ = drop_disc(board, bot_col, YELLOW)
+                    board, bot_row = drop_disc(board, bot_col, YELLOW)
                     game["moves"] += 1
+                    if bot_row is not None:
+                        game["last_move"] = (bot_row, bot_col)
+                        game["last_actor"] = "bot"
                     if check_winner(board, YELLOW):
                         game["status"] = "finished"
                         game["winner"] = YELLOW
@@ -470,6 +497,7 @@ def render_match_connect4(player: str, data: dict) -> None:
             board=board,
             can_play=is_my_turn,
             key_prefix=f"c4_m_{match['id']}_{player}",
+            last_move=tuple(match["last_move"]) if match.get("last_move") else None,
         )
 
         if col_pick is not None and is_my_turn:
@@ -485,6 +513,7 @@ def render_match_connect4(player: str, data: dict) -> None:
             latest_board, row = drop_disc(latest_match["board"], col_pick, my_color)
             if row is not None:
                 latest_match["board"] = latest_board
+                latest_match["last_move"] = [row, col_pick]
                 latest_match["moves"] = latest_match.get("moves", 0) + 1
                 opp_player = latest_match["yellow"] if my_color == RED else latest_match["red"]
                 match_tag = _short_name(latest_match)
@@ -577,6 +606,7 @@ def render_match_connect4(player: str, data: dict) -> None:
                     "yellow": second_player,
                     "turn": first_player,
                     "board": new_board(),
+                    "last_move": None,
                     "moves": 0,
                     "status": "playing",
                     "winner": None,
