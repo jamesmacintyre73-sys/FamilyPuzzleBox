@@ -1,7 +1,9 @@
 from copy import deepcopy
 from datetime import date, timedelta
+import importlib.util
 import json
 import os
+from pathlib import Path
 import streamlit as st
 
 from Mastermind import render_mastermind
@@ -9,7 +11,26 @@ from LightsOut import render_lights_out
 from Othello import render_othello
 from ConnectFour import render_connect4
 from Mahjong import render_mahjong
-from Sudoku import render_sudoku
+
+
+def _load_render_sudoku():
+    base_dir = Path(__file__).resolve().parent
+    for candidate in (base_dir / "Sudoku.py", base_dir / "Sudoku py"):
+        if candidate.exists():
+            spec = importlib.util.spec_from_file_location("Sudoku", candidate)
+            if spec and spec.loader:
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                if hasattr(mod, "render_sudoku"):
+                    return mod.render_sudoku
+
+    def _missing_sudoku(player: str | None = None) -> None:
+        st.error("Sudoku module file (`Sudoku.py` or `Sudoku py`) was not found next to the main app.")
+
+    return _missing_sudoku
+
+
+render_sudoku = _load_render_sudoku()
 
 try:
     from storage import load_data, save_data
