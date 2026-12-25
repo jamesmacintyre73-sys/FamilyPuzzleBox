@@ -43,6 +43,12 @@ EMPTY = 0
 RED = 1
 YELLOW = 2
 
+BOT_PROFILES = {
+    "Casual": {"depth": 2, "miss_block_chance": 0.25, "suboptimal_chance": 0.35},
+    "Balanced": {"depth": 3, "miss_block_chance": 0.08, "suboptimal_chance": 0.15},
+    "Sharp": {"depth": 4, "miss_block_chance": 0.0, "suboptimal_chance": 0.0},
+}
+
 
 def new_board() -> list[list[int]]:
     """Standard 6-row by 7-column empty Connect Four grid."""
@@ -119,7 +125,6 @@ def _score_window(window: list[int], bot_color: int, opp_color: int) -> int:
     if bot_cnt == 2 and empty_cnt == 2:
         return 8
 
-    # Heavily penalize opponent threats so the bot blocks early
     if opp_cnt == 4:
         return -10000
     if opp_cnt == 3 and empty_cnt == 1:
@@ -207,34 +212,64 @@ def _minimax(
         return random.choice(best_cols), best_val
 
 
-def choose_bot_col(board: list[list[int]], bot_color: int) -> int | None:
+def choose_bot_col(board: list[list[int]], bot_color: int, difficulty: str = "Casual") -> int | None:
     valid = get_valid_cols(board)
     if not valid:
         return None
     opp_color = RED if bot_color == YELLOW else YELLOW
+    profile = BOT_PROFILES.get(difficulty, BOT_PROFILES["Casual"])
 
+    # Always take an immediate winning drop
     for col in valid:
         test_b, _ = drop_disc(board, col, bot_color)
         if check_winner(test_b, bot_color):
             return col
 
+    # Check immediate blocks, with a small human-like chance to miss on lower difficulties
+    blocking_cols = []
     for col in valid:
         test_b, _ = drop_disc(board, col, opp_color)
         if check_winner(test_b, opp_color):
-            return col
+            blocking_cols.append(col)
 
-    col, _ = _minimax(board, 4, float("-inf"), float("inf"), True, bot_color, opp_color)
-    return col if col is not None else random.choice(valid)
+    if blocking_cols and random.random() >= profile["miss_block_chance"]:
+        return random.choice(blocking_cols)
+
+    # Score every valid move at the profile's lookahead depth
+    scored_moves: list[tuple[float, int]] = []
+    for col in valid:
+        next_b, _ = drop_disc(board, col, bot_color)
+        _, val = _minimax(
+            next_b,
+            profile["depth"] - 1,
+            float("-inf"),
+            float("inf"),
+            False,
+            bot_color,
+            opp_color,
+        )
+        scored_moves.append((val, col))
+
+    scored_moves.sort(key=lambda pair: pair[0], reverse=True)
+
+    # Occasionally pick among the top 2–3 moves instead of always min-maxing to perfection
+    if profile["suboptimal_chance"] > 0 and len(scored_moves) > 1 and random.random() < profile["suboptimal_chance"]:
+        pool = [col for _, col in scored_moves[: min(3, len(scored_moves))]]
+        return random.choice(pool)
+
+    best_val = scored_moves[0][0]
+    best_cols = [col for val, col in scored_moves if val == best_val]
+    return random.choice(best_cols) if best_cols else random.choice(valid)
 
 
-def _new_solo_state() -> dict:
+def _new_solo_state(difficulty: str = "Casual") -> dict:
     starter = random.choice([RED, YELLOW])
     board = new_board()
     moves = 0
     last_move = None
 
     if starter == YELLOW:
-        bot_col = choose_bot_col(board, YELLOW)
+        bot_col = choose_bot_col(board, YELLOW, difficulty=difficulty)
         if bot_col is not None:
             board, bot_row = drop_disc(board, bot_col, YELLOW)
             last_move = (bot_row, bot_col)
@@ -242,6 +277,7 @@ def _new_solo_state() -> dict:
 
     return {
         "mode": "bot",
+        "difficulty": difficulty,
         "starter": starter,
         "turn": YELLOW if starter == YELLOW else RED,
         "board": board,
@@ -313,8 +349,12 @@ def _render_board_and_controls(
 
 def render_solo_connect4(player: str, data: dict) -> None:
     state_key = f"c4_solo_{player}"
+    diff_key = f"c4_solo_diff_{player}"
+    if diff_key not in st.session_state:
+        st.session_state[diff_key] = "Casual"
+
     if state_key not in st.session_state or st.session_state[state_key].get("mode") != "bot":
-        st.session_state[state_key] = _new_solo_state()
+        st.session_state[state_key] = _new_solo_state(difficulty=st.session_state[diff_key])
 
     game = st.session_state[state_key]
     board = game["board"]
@@ -322,13 +362,25 @@ def render_solo_connect4(player: str, data: dict) -> None:
     c1, c2 = st.columns([2, 1])
     c1.markdown("**🔴 You** vs **🟡 Bot**")
     if c2.button("🔄 New", key=f"c4_solo_new_{player}", use_container_width=True):
-        st.session_state[state_key] = _new_solo_state()
+        st.session_state[state_key] = _new_solo_state(difficulty=st.session_state[diff_key])
         st.rerun()
+
+    selected_diff = st.radio(
+        "Bot style",
+        options=list(BOT_PROFILES.keys()),
+        index=list(BOT_PROFILES.keys()).index(st.session_state[diff_key]),
+        horizontal=True,
+        label_visibility="collapsed",
+        key=f"c4_diff_radio_{player}",
+    )
+    if selected_diff != st.session_state[diff_key]:
+        st.session_state[diff_key] = selected_diff
+        game["difficulty"] = selected_diff
 
     if game.get("last_move"):
         _, lc = game["last_move"]
         actor = "Bot" if game.get("last_actor") == "bot" else "You"
-        st.caption(f"{actor} dropped in **column {lc + 1}**")
+        st.caption(f"{actor} dropped in **column {lc + 1}** · {game.get('difficulty', 'Casual')} bot")
 
     if game["status"] == "finished":
         if game["winner"] == RED:
@@ -359,7 +411,7 @@ def render_solo_connect4(player: str, data: dict) -> None:
                 game["status"] = "finished"
                 game["winner"] = None
             else:
-                bot_col = choose_bot_col(board, YELLOW)
+                bot_col = choose_bot_col(board, YELLOW, difficulty=game.get("difficulty", "Casual"))
                 if bot_col is not None:
                     board, bot_row = drop_disc(board, bot_col, YELLOW)
                     game["moves"] += 1
@@ -452,7 +504,6 @@ def render_match_connect4(player: str, data: dict) -> None:
         elif st.session_state.get(sel_key) not in valid_ids:
             st.session_state[sel_key] = valid_ids[0]
 
-        # Only show the dropdown when playing against 2+ different opponents
         if len(opp_groups) > 1:
             selected_id = st.selectbox(
                 "Active match:",
